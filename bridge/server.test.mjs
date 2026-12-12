@@ -58,7 +58,7 @@ test('terminal bearer token authorizes heartbeat and snapshot; invalid token rej
     method: 'POST', token: terminalToken, body: heartbeat,
   })).status, 200);
 
-  const snapshot = { snapshotId: 'snapshot_0001', capturedAt: now, account: { login: identity.login, server: identity.server, platform: 'mt5', balance: 1000, currency: 'USD' },
+  const snapshot = { snapshotId, capturedAt: now, account: { login: identity.login, server: identity.server, platform: 'mt5', balance: 1000, currency: 'USD' },
     quote: { symbol: 'EURUSD', bid: 1.1, ask: 1.1002 }, orders: [], positions: [],
     historyCoverage: { complete: false, from: now, to: now } };
   const mismatched = { ...snapshot, snapshotId: 'snapshot_wrong01',
@@ -88,6 +88,15 @@ test('only read_snapshot command can be enqueued, then poll and acknowledge', as
   const poll = await request(pollPath, { method: 'POST', token: terminalToken, body: { reportedAt: new Date().toISOString() } });
   assert.equal(poll.status, 200);
   assert.equal((await poll.json()).command.commandId, commandId);
+  const snapshotId = 'snapshot_ack01';
+  const capturedAt = new Date().toISOString();
+  const snapshot = { snapshotId, capturedAt,
+    account: { login: identity.login, server: identity.server, platform: 'mt5', balance: 1000, currency: 'USD' },
+    quote: { symbol: 'EURUSD', bid: 1.1, ask: 1.1002 }, orders: [], positions: [],
+    historyCoverage: { complete: false, from: capturedAt, to: capturedAt } };
+  assert.equal((await request(`/v1/terminals/${identity.terminalId}/snapshots`, {
+    method: 'POST', token: terminalToken, body: snapshot,
+  })).status, 201);
   const ackPath = `/v1/terminals/${identity.terminalId}/commands/${commandId}/ack`;
   assert.equal((await request(ackPath, { method: 'POST', token: terminalToken,
     body: { success: true, reportedAt: new Date().toISOString(), snapshotId: 'snapshot_0001' } })).status, 200);
