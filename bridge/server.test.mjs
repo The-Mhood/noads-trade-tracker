@@ -46,6 +46,21 @@ test('enrollment requires admin secret and duplicate terminal is rejected', asyn
   assert.equal((await request('/v1/enroll', { method: 'POST', token: ADMIN, body: identity })).status, 409);
 });
 
+test('admin can rotate a terminal token and the previous token is revoked', async t => {
+  const { request, enroll } = await fixture(t);
+  const { terminalToken: oldToken } = await enroll();
+  const path = `/v1/admin/terminals/${identity.terminalId}/token/rotate`;
+  assert.equal((await request(path, { method: 'POST' })).status, 401);
+  const rotated = await request(path, { method: 'POST', token: ADMIN });
+  assert.equal(rotated.status, 200);
+  const { terminalToken: newToken } = await rotated.json();
+  assert.notEqual(newToken, oldToken);
+  const heartbeat = { reportedAt: new Date().toISOString(), terminalConnected: true, tradingAllowed: false, eaVersion: '0.1.0' };
+  const terminalPath = `/v1/terminals/${identity.terminalId}/heartbeat`;
+  assert.equal((await request(terminalPath, { method: 'POST', token: oldToken, body: heartbeat })).status, 401);
+  assert.equal((await request(terminalPath, { method: 'POST', token: newToken, body: heartbeat })).status, 200);
+});
+
 test('terminal bearer token authorizes heartbeat and snapshot; invalid token rejected', async t => {
   const { request, enroll } = await fixture(t);
   const { terminalToken } = await enroll();
