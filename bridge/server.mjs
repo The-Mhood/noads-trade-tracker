@@ -16,10 +16,12 @@ function equalSecret(a, b) {
   const bb = Buffer.from(sha256(b), 'hex');
   return timingSafeEqual(aa, bb);
 }
-function matchesHash(secret, storedHash) {\n  if (typeof secret !== 'string' || typeof storedHash !== 'string') return false;
+function matchesHash(secret, storedHash) {
+  if (typeof secret !== 'string' || typeof storedHash !== 'string') return false;
   const actual = Buffer.from(sha256(secret), 'hex');
   const expected = Buffer.from(storedHash, 'hex');
-  return expected.length === actual.length && timingSafeEqual(actual, expected);\n}\nfunction json(res, status, body) {
+  return expected.length === actual.length && timingSafeEqual(actual, expected);
+}\nfunction json(res, status, body) {
   const payload = JSON.stringify(body);
   res.writeHead(status, {
     'content-type': 'application/json; charset=utf-8',
