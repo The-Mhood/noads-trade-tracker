@@ -70,7 +70,9 @@ string SnapshotId()
 {
    MqlDateTime dt;
    TimeToStruct(TimeGMT(), dt);
-   return InpTerminalId + StringFormat("_%04d%02d%02d_%02d%02d%02d_%d",
+   // Snapshot IDs must remain within the bridge validId limit (3-80 chars),
+   // regardless of the configured terminal ID length.
+   return StringFormat("snap_%04d%02d%02d_%02d%02d%02d_%d",
       dt.year, dt.mon, dt.day, dt.hour, dt.min, dt.sec, MathRand());
 }
 
