@@ -16,7 +16,7 @@ function equalSecret(a, b) {
   const bb = Buffer.from(sha256(b), 'hex');
   return timingSafeEqual(aa, bb);
 }
-function json(res, status, body) {
+function matchesHash(secret, storedHash) {\n  if (typeof secret !== 'string' || typeof storedHash !== 'string') return false;\n  const actual = Buffer.from(sha256(secret), 'hex');\n  const expected = Buffer.from(storedHash, 'hex');\n  return expected.length === actual.length && timingSafeEqual(actual, expected);\n}\nfunction json(res, status, body) {
   const payload = JSON.stringify(body);
   res.writeHead(status, {
     'content-type': 'application/json; charset=utf-8',
@@ -119,7 +119,7 @@ export function createBridge({ dbPath = process.env.BRIDGE_DB_PATH ?? './bridge.
   function authenticateTerminal(req, terminalId) {
     const token = bearer(req);
     const row = statements.terminal.get(terminalId);
-    return row && token && equalSecret(token, row.token_hash) ? row : null;
+    return row && token && matchesHash(token, row.token_hash) ? row : null;
   }
 
   const server = createServer(async (req, res) => {
