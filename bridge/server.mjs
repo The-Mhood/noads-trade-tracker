@@ -118,6 +118,7 @@ export function createBridge({ dbPath = process.env.BRIDGE_DB_PATH ?? './bridge.
     nextCommand: db.prepare('SELECT command_id, command_type, created_at, expires_at FROM commands WHERE terminal_id=? AND status=\'queued\' AND expires_at>? ORDER BY created_at LIMIT 1'),
     markDelivered: db.prepare('UPDATE commands SET status=\'delivered\', delivered_at=? WHERE command_id=? AND status=\'queued\''),
     insertSnapshot: db.prepare('INSERT INTO snapshots(snapshot_id, terminal_id, captured_at, received_at, account_json, quote_json, orders_json, positions_json, history_coverage_json) VALUES(?,?,?,?,?,?,?,?,?)'),
+    snapshotById: db.prepare('SELECT snapshot_id FROM snapshots WHERE snapshot_id=? AND terminal_id=?'),
     ack: db.prepare('UPDATE commands SET status=\'acknowledged\', acknowledged_at=?, result_json=? WHERE command_id=? AND terminal_id=? AND status=\'delivered\''),
   };
 
@@ -185,7 +186,7 @@ export function createBridge({ dbPath = process.env.BRIDGE_DB_PATH ?? './bridge.
           || !body.account || typeof body.account !== 'object'
           || !body.quote || typeof body.quote !== 'object'
           || !Array.isArray(body.orders) || !Array.isArray(body.positions)
-          || !body.historyCoverage || typeof body.historyCoverage !== 'object') {
+          || !body.historyCoverage || typeof body.historyCoverage !== 'object'\n          || String(body.account.login ?? '') !== terminal.login\n          || body.account.server !== terminal.server || body.account.platform !== 'mt5') {
           return json(res, 400, { error: 'invalid_snapshot' });
         }
         const receivedAt = new Date(now()).toISOString();
@@ -207,7 +208,7 @@ export function createBridge({ dbPath = process.env.BRIDGE_DB_PATH ?? './bridge.
           || Math.abs(now() - Date.parse(body.reportedAt)) > MAX_CLOCK_SKEW_MS) {
           return json(res, 400, { error: 'invalid_command_ack' });
         }
-        const result = statements.ack.run(new Date(now()).toISOString(), JSON.stringify({ success: body.success,
+        if (body.success === true && (typeof body.snapshotId !== 'string'\n          || !statements.snapshotById.get(body.snapshotId, terminalId))) {\n          return json(res, 400, { error: 'successful_ack_requires_received_snapshot' });\n        }\n        const result = statements.ack.run(new Date(now()).toISOString(), JSON.stringify({ success: body.success,
           snapshotId: body.snapshotId ?? null, errorCode: body.errorCode ?? null }), ackId, terminalId);
         if (Number(result.changes) !== 1) return json(res, 409, { error: 'command_not_acknowledgeable' });
         return json(res, 200, { accepted: true });
