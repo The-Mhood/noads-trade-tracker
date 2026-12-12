@@ -64,13 +64,17 @@ function finiteNumber(value) {
 function boundedString(value, maxLength) {
   return typeof value === 'string' && value.length > 0 && value.length <= maxLength;
 }
+function validTicket(value) {
+  return (typeof value === 'string' || (typeof value === 'number' && Number.isSafeInteger(value)))
+    && /^[0-9]{1,40}$/.test(String(value));
+}
 function validSnapshotPayload(body) {
   const account = body?.account;
   const quote = body?.quote;
   const coverage = body?.historyCoverage;
   const validRecordArray = (items) => items.length <= 500 && items.every((item) =>
     item && typeof item === 'object' && !Array.isArray(item)
-    && boundedString(String(item.ticket ?? ''), 40)
+    && validTicket(item.ticket)
     && boundedString(item.symbol, 64)
     && ['type'].every((key) => Number.isInteger(item[key]))
     && ['volume', 'price', 'sl', 'tp'].every((key) => finiteNumber(item[key])));
@@ -85,7 +89,7 @@ function validSnapshotPayload(body) {
     && Array.isArray(body.orders) && validRecordArray(body.orders)
     && Array.isArray(body.positions) && body.positions.length <= 500
     && body.positions.every((item) => item && typeof item === 'object' && !Array.isArray(item)
-      && boundedString(String(item.ticket ?? ''), 40) && boundedString(item.symbol, 64)
+      && validTicket(item.ticket) && boundedString(item.symbol, 64)
       && Number.isInteger(item.type)
       && ['volume', 'price', 'sl', 'tp', 'profit'].every((key) => finiteNumber(item[key])))
     && coverage && typeof coverage === 'object' && !Array.isArray(coverage)
