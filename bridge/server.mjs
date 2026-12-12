@@ -193,6 +193,7 @@ export function createBridge({ dbPath = process.env.BRIDGE_DB_PATH ?? './bridge.
       const tokenRotationSuffix = '/token/rotate';
       const tokenRotation = url.pathname.startsWith(tokenRotationPrefix) && url.pathname.endsWith(tokenRotationSuffix)
         ? url.pathname.slice(tokenRotationPrefix.length, -tokenRotationSuffix.length) : null;
+      if (req.method === 'POST' && tokenRotation && validId(tokenRotation)) {
         if (!equalSecret(bearer(req) ?? '', enrollmentToken)) return json(res, 401, { error: 'unauthorized' });
         const terminalId = tokenRotation;
         if (!statements.terminal.get(terminalId)) return json(res, 404, { error: 'terminal_not_enrolled' });
