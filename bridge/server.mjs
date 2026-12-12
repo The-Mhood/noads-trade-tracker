@@ -58,6 +58,42 @@ function validIso(value) {
   return typeof value === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?Z$/.test(value)
     && Number.isFinite(Date.parse(value));
 }
+function finiteNumber(value) {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+function boundedString(value, maxLength) {
+  return typeof value === 'string' && value.length > 0 && value.length <= maxLength;
+}
+function validSnapshotPayload(body) {
+  const account = body?.account;
+  const quote = body?.quote;
+  const coverage = body?.historyCoverage;
+  const validRecordArray = (items) => items.length <= 500 && items.every((item) =>
+    item && typeof item === 'object' && !Array.isArray(item)
+    && boundedString(String(item.ticket ?? ''), 40)
+    && boundedString(item.symbol, 64)
+    && ['type'].every((key) => Number.isInteger(item[key]))
+    && ['volume', 'price', 'sl', 'tp'].every((key) => finiteNumber(item[key])));
+  return account && typeof account === 'object' && !Array.isArray(account)
+    && boundedString(String(account.login ?? ''), 20)
+    && boundedString(account.server, 120) && account.platform === 'mt5'
+    && boundedString(account.currency, 12)
+    && ['balance', 'equity', 'margin'].every((key) => finiteNumber(account[key]))
+    && quote && typeof quote === 'object' && !Array.isArray(quote)
+    && boundedString(quote.symbol, 64) && finiteNumber(quote.bid) && finiteNumber(quote.ask)
+    && quote.bid > 0 && quote.ask >= quote.bid
+    && Array.isArray(body.orders) && validRecordArray(body.orders)
+    && Array.isArray(body.positions) && body.positions.length <= 500
+    && body.positions.every((item) => item && typeof item === 'object' && !Array.isArray(item)
+      && boundedString(String(item.ticket ?? ''), 40) && boundedString(item.symbol, 64)
+      && Number.isInteger(item.type)
+      && ['volume', 'price', 'sl', 'tp', 'profit'].every((key) => finiteNumber(item[key])))
+    && coverage && typeof coverage === 'object' && !Array.isArray(coverage)
+    && typeof coverage.complete === 'boolean'
+    && (coverage.from === null || validIso(coverage.from))
+    && (coverage.to === null || validIso(coverage.to))
+    && (coverage.note === undefined || (typeof coverage.note === 'string' && coverage.note.length <= 300));
+}
 function safeIdentity(body) {
   return body && validId(body.terminalId)
     && typeof body.login === 'string' && /^[0-9]{1,20}$/.test(body.login)
@@ -204,8 +240,7 @@ export function createBridge({ dbPath = process.env.BRIDGE_DB_PATH ?? './bridge.
           || Math.abs(now() - Date.parse(body.capturedAt)) > 10 * 60 * 1000
           || !body.account || typeof body.account !== 'object'
           || !body.quote || typeof body.quote !== 'object'
-          || !Array.isArray(body.orders) || !Array.isArray(body.positions)
-          || !body.historyCoverage || typeof body.historyCoverage !== 'object'
+          || !validSnapshotPayload(body)
           || String(body.account.login ?? '') !== terminal.login
           || body.account.server !== terminal.server || body.account.platform !== 'mt5') {
           return json(res, 400, { error: 'invalid_snapshot' });
