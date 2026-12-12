@@ -58,7 +58,7 @@ test('terminal bearer token authorizes heartbeat and snapshot; invalid token rej
     method: 'POST', token: terminalToken, body: heartbeat,
   })).status, 200);
 
-  const snapshot = { snapshotId: 'snapshot_0001', capturedAt: now, account: { balance: 1000, currency: 'USD' },
+  const snapshot = { snapshotId: 'snapshot_0001', capturedAt: now, account: { login: identity.login, server: identity.server, platform: 'mt5', balance: 1000, currency: 'USD' },
     quote: { symbol: 'EURUSD', bid: 1.1, ask: 1.1002 }, orders: [], positions: [],
     historyCoverage: { complete: false, from: now, to: now } };
   const first = await request(`/v1/terminals/${identity.terminalId}/snapshots`, { method: 'POST', token: terminalToken, body: snapshot });
