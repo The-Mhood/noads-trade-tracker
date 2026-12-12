@@ -45,7 +45,7 @@ Tests use a temporary SQLite database and loopback HTTP server. They cover auth,
 ## Known gaps before remote deployment
 
 - Enrollment has no terminal-token rotation/revocation yet.
-- Strict per-field schema/size bounds for nested snapshot objects are still needed; current checks enforce the top-level structure and enrolled login/server/platform identity.
+- Snapshot payloads now have bounded field checks, finite numeric validation, and a 500-item cap for order/position arrays; broader operational hardening remains.
 - Rate limiting, TLS proxy configuration, observability/metrics, backups/restore drills, and secret rotation procedure are not yet implemented.
 - The MQL5 EA remains a prototype and has not been compiled or verified against a live terminal.
 - This prototype is not production-ready and must not be used to route trades.
