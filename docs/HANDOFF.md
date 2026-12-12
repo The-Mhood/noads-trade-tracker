@@ -227,3 +227,7 @@ Offline: `node poc/poc1-runner.mjs --plan`, `node --test poc/metaapi-safety.test
 6. Remote operations are available in this session: work is committed to the session branch, pushed and published as a PR after verification. In any future closed session where remotes are unavailable, preserve local changes and reconcile in the next session.
 
 To hand this to another assistant, say: "Read docs/HANDOFF.md first, then docs/poc/POC-1-results.md, and follow §10."
+
+## 13. Self-hosted MT5 bridge direction (2026-12-12)
+
+Owner selected a project-owned self-hosted MT5 bridge as the preferred execution integration to build, following persistent MetaApi connection instability. This direction does not claim MetaApi POC-1 PASS and does not authorize live trading. Engineering starts with read-only bridge heartbeat and account snapshots; order execution remains feature-gated and requires separate demo validation and review. Architecture and staged delivery are documented in [SELF-HOSTED-MT5-BRIDGE.md](SELF-HOSTED-MT5-BRIDGE.md). Keep the bridge as a swappable adapter and preserve existing risk, idempotency, protection-readback, reconciliation, audit, and UNKNOWN fences. High availability means supervised restart/recovery and alerting; 100% uptime cannot be promised. VPS costs and SLO remain undecided.
