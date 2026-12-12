@@ -87,8 +87,8 @@ test('snapshot validation rejects malformed nested records and history coverage'
     quote: { symbol: 'EURUSD', bid: 1.1, ask: 1.1002 }, orders: [], positions: [],
     historyCoverage: { complete: false, from: null, to: now } };
   const cases = [
-    { orders: [{ ticket: '1', symbol: 'EURUSD', type: 0, volume: 0.1, price: 1.1, sl: 0, tp: 0 }] },
-    { positions: [{ ticket: '1', symbol: 'EURUSD', type: 0, volume: 0.1, price: 1.1, sl: 0, tp: 0, profit: 2 }] },
+    { orders: [{ ticket: '1', symbol: 'EURUSD', type: 'buy', volume: 0.1, price: 1.1, sl: 0, tp: 0 }] },
+    { positions: [{ ticket: '1', symbol: 'EURUSD', type: 0, volume: 0.1, price: 1.1, sl: 0, tp: 0 }] },
     { historyCoverage: { complete: 'false', from: null, to: now } },
     { historyCoverage: { complete: false, from: 'not-a-date', to: now } },
   ];
