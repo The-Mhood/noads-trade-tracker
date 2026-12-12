@@ -77,6 +77,7 @@ test('only read_snapshot command can be enqueued, then poll and acknowledge', as
   const { request, enroll } = await fixture(t);
   const { terminalToken } = await enroll();
   const cmdPath = `/v1/admin/terminals/${identity.terminalId}/commands`;
+  assert.equal((await request(cmdPath, { method: 'POST', body: { type: 'read_snapshot', expiresInSeconds: 60 } })).status, 401);
   assert.equal((await request(cmdPath, { method: 'POST', token: ADMIN,
     body: { type: 'place_order', expiresInSeconds: 60 } })).status, 400);
   const created = await request(cmdPath, { method: 'POST', token: ADMIN,
