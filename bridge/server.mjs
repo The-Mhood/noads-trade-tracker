@@ -189,10 +189,12 @@ export function createBridge({ dbPath = process.env.BRIDGE_DB_PATH ?? './bridge.
         return json(res, 201, { terminalId: body.terminalId, terminalToken, createdAt });
       }
 
-      const tokenRotation = new RegExp('^/v1/admin/terminals/([a-zA-Z0-9_-]{3,80})/token/rotate
-      if (req.method === 'POST' && tokenRotation) {
+      const tokenRotationPrefix = '/v1/admin/terminals/';
+      const tokenRotationSuffix = '/token/rotate';
+      const tokenRotation = url.pathname.startsWith(tokenRotationPrefix) && url.pathname.endsWith(tokenRotationSuffix)
+        ? url.pathname.slice(tokenRotationPrefix.length, -tokenRotationSuffix.length) : null;
         if (!equalSecret(bearer(req) ?? '', enrollmentToken)) return json(res, 401, { error: 'unauthorized' });
-        const terminalId = tokenRotation[1];
+        const terminalId = tokenRotation;
         if (!statements.terminal.get(terminalId)) return json(res, 404, { error: 'terminal_not_enrolled' });
         const terminalToken = randomBytes(32).toString('base64url');
         statements.rotateToken.run(sha256(terminalToken), terminalId);
@@ -312,7 +314,7 @@ if (import.meta.url === new URL(process.argv[1] ?? '', 'file://').href) {
   process.on('SIGTERM', shutdown);
 }
 ).exec(url.pathname);
-      if (req.method === 'POST' && tokenRotation) {
+      if (req.method === 'POST' && tokenRotation && validId(tokenRotation)) {
         if (!equalSecret(bearer(req) ?? '', enrollmentToken)) return json(res, 401, { error: 'unauthorized' });
         const terminalId = tokenRotation[1];
         if (!statements.terminal.get(terminalId)) return json(res, 404, { error: 'terminal_not_enrolled' });
