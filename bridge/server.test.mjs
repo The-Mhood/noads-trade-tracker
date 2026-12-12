@@ -59,7 +59,7 @@ test('terminal bearer token authorizes heartbeat and snapshot; invalid token rej
     method: 'POST', token: terminalToken, body: heartbeat,
   })).status, 200);
 
-  const snapshot = { snapshotId, capturedAt: now, account: { login: identity.login, server: identity.server, platform: 'mt5', balance: 1000, currency: 'USD' },
+  const snapshot = { snapshotId, capturedAt: now, account: { login: identity.login, server: identity.server, platform: 'mt5', balance: 1000, equity: 1000, margin: 0, currency: 'USD' },
     quote: { symbol: 'EURUSD', bid: 1.1, ask: 1.1002 }, orders: [], positions: [],
     historyCoverage: { complete: false, from: now, to: now } };
   const mismatched = { ...snapshot, snapshotId: 'snapshot_wrong01',
