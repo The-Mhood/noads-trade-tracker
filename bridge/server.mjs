@@ -120,7 +120,7 @@ export function createBridge({ dbPath = process.env.BRIDGE_DB_PATH ?? './bridge.
     markDelivered: db.prepare('UPDATE commands SET status=\'delivered\', delivered_at=? WHERE command_id=? AND status=\'queued\''),
     insertSnapshot: db.prepare('INSERT INTO snapshots(snapshot_id, terminal_id, captured_at, received_at, account_json, quote_json, orders_json, positions_json, history_coverage_json) VALUES(?,?,?,?,?,?,?,?,?)'),
     snapshotById: db.prepare('SELECT snapshot_id FROM snapshots WHERE snapshot_id=? AND terminal_id=?'),
-    ack: db.prepare('UPDATE commands SET status=\'acknowledged\', acknowledged_at=?, result_json=? WHERE command_id=? AND terminal_id=? AND status=\'delivered\'' AND expires_at>?'),
+    ack: db.prepare('UPDATE commands SET status=\'acknowledged\', acknowledged_at=?, result_json=? WHERE command_id=? AND terminal_id=? AND status=\'delivered\' AND expires_at>?'),
   };
 
   function authenticateTerminal(req, terminalId) {
