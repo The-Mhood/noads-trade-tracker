@@ -78,6 +78,29 @@ test('terminal bearer token authorizes heartbeat and snapshot; invalid token rej
   })).status, 409);
 });
 
+test('snapshot validation rejects malformed nested records and history coverage', async t => {
+  const { request, enroll } = await fixture(t);
+  const { terminalToken } = await enroll();
+  const now = new Date().toISOString();
+  const base = { snapshotId: 'snapshot_nested01', capturedAt: now,
+    account: { login: identity.login, server: identity.server, platform: 'mt5', balance: 1000, equity: 1000, margin: 0, currency: 'USD' },
+    quote: { symbol: 'EURUSD', bid: 1.1, ask: 1.1002 }, orders: [], positions: [],
+    historyCoverage: { complete: false, from: null, to: now } };
+  const cases = [
+    { orders: [{ ticket: '1', symbol: 'EURUSD', type: 0, volume: 0.1, price: 1.1, sl: 0, tp: 0 }] },
+    { positions: [{ ticket: '1', symbol: 'EURUSD', type: 0, volume: 0.1, price: 1.1, sl: 0, tp: 0, profit: 2 }] },
+    { historyCoverage: { complete: 'false', from: null, to: now } },
+    { historyCoverage: { complete: false, from: 'not-a-date', to: now } },
+  ];
+  for (let i = 0; i < cases.length; i++) {
+    const body = { ...base, snapshotId: `snapshot_nested0${i + 2}`, ...cases[i] };
+    const response = await request(`/v1/terminals/${identity.terminalId}/snapshots`, {
+      method: 'POST', token: terminalToken, body,
+    });
+    assert.equal(response.status, 400, `case ${i} should be rejected`);
+  }
+});
+
 test('only read_snapshot command can be enqueued, then poll and acknowledge', async t => {
   const { request, enroll } = await fixture(t);
   const { terminalToken } = await enroll();
