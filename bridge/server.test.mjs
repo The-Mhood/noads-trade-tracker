@@ -93,7 +93,7 @@ test('only read_snapshot command can be enqueued, then poll and acknowledge', as
   const snapshotId = 'snapshot_ack01';
   const capturedAt = new Date().toISOString();
   const snapshot = { snapshotId, capturedAt,
-    account: { login: identity.login, server: identity.server, platform: 'mt5', balance: 1000, currency: 'USD' },
+    account: { login: identity.login, server: identity.server, platform: 'mt5', balance: 1000, equity: 1000, margin: 0, currency: 'USD' },
     quote: { symbol: 'EURUSD', bid: 1.1, ask: 1.1002 }, orders: [], positions: [],
     historyCoverage: { complete: false, from: capturedAt, to: capturedAt } };
   assert.equal((await request(`/v1/terminals/${identity.terminalId}/snapshots`, {
