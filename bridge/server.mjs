@@ -187,7 +187,8 @@ export function createBridge({ dbPath = process.env.BRIDGE_DB_PATH ?? './bridge.
           || !body.account || typeof body.account !== 'object'
           || !body.quote || typeof body.quote !== 'object'
           || !Array.isArray(body.orders) || !Array.isArray(body.positions)
-          || !body.historyCoverage || typeof body.historyCoverage !== 'object'\n          || String(body.account.login ?? '') !== terminal.login\n          || body.account.server !== terminal.server || body.account.platform !== 'mt5') {
+          || !body.historyCoverage || typeof body.historyCoverage !== 'object'
+          || String(body.account.login ?? '') !== terminal.login\n          || body.account.server !== terminal.server || body.account.platform !== 'mt5') {
           return json(res, 400, { error: 'invalid_snapshot' });
         }
         const receivedAt = new Date(now()).toISOString();
@@ -209,7 +210,10 @@ export function createBridge({ dbPath = process.env.BRIDGE_DB_PATH ?? './bridge.
           || Math.abs(now() - Date.parse(body.reportedAt)) > MAX_CLOCK_SKEW_MS) {
           return json(res, 400, { error: 'invalid_command_ack' });
         }
-        if (body.success === true && (typeof body.snapshotId !== 'string'\n          || !statements.snapshotById.get(body.snapshotId, terminalId))) {\n          return json(res, 400, { error: 'successful_ack_requires_received_snapshot' });\n        }\n        const result = statements.ack.run(new Date(now()).toISOString(), JSON.stringify({ success: body.success,
+        if (body.success === true && (typeof body.snapshotId !== 'string'
+          || !statements.snapshotById.get(body.snapshotId, terminalId))) {
+          return json(res, 400, { error: 'successful_ack_requires_received_snapshot' });
+        }\n        const result = statements.ack.run(new Date(now()).toISOString(), JSON.stringify({ success: body.success,
           snapshotId: body.snapshotId ?? null, errorCode: body.errorCode ?? null }), ackId, terminalId);
         if (Number(result.changes) !== 1) return json(res, 409, { error: 'command_not_acknowledgeable' });
         return json(res, 200, { accepted: true });
