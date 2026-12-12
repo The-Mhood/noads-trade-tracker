@@ -148,7 +148,7 @@ export function createBridge({ dbPath = process.env.BRIDGE_DB_PATH ?? './bridge.
         return json(res, 201, { terminalId: body.terminalId, terminalToken, createdAt });
       }
 
-      const adminCommand = /^\\/v1\\/admin\\/terminals\\/([a-zA-Z0-9_-]{3,80})\\/commands$/.exec(url.pathname);
+      const adminCommand = /^\/v1\/admin\/terminals\/([a-zA-Z0-9_-]{3,80})\/commands$/.exec(url.pathname);
       if (req.method === 'POST' && adminCommand) {
         if (!equalSecret(bearer(req) ?? '', enrollmentToken)) return json(res, 401, { error: 'unauthorized' });
         const terminalId = adminCommand[1];
