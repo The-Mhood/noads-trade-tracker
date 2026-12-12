@@ -67,6 +67,10 @@ test('terminal bearer token authorizes heartbeat and snapshot; invalid token rej
   assert.equal((await request(`/v1/terminals/${identity.terminalId}/snapshots`, {
     method: 'POST', token: terminalToken, body: mismatched,
   })).status, 400);
+  const malformedQuote = { ...snapshot, snapshotId: 'snapshot_badquote01', quote: { ...snapshot.quote, ask: 1.09 } };
+  assert.equal((await request(`/v1/terminals/${identity.terminalId}/snapshots`, {
+    method: 'POST', token: terminalToken, body: malformedQuote,
+  })).status, 400);
   const first = await request(`/v1/terminals/${identity.terminalId}/snapshots`, { method: 'POST', token: terminalToken, body: snapshot });
   assert.equal(first.status, 201);
   assert.equal((await request(`/v1/terminals/${identity.terminalId}/snapshots`, {
