@@ -45,15 +45,15 @@ Tests use a temporary SQLite database and loopback HTTP server. They cover auth,
 ## Known gaps before remote deployment
 
 - Enrollment has no terminal-token rotation/revocation yet.
-- Add strict per-field schema/size bounds for nested snapshot objects and explicit snapshot account identity match against enrolled login/server.
+- Strict per-field schema/size bounds for nested snapshot objects are still needed; current checks enforce the top-level structure and enrolled login/server/platform identity.
 - Rate limiting, TLS proxy configuration, observability/metrics, backups/restore drills, and secret rotation procedure are not yet implemented.
-- A read-only MQL5 EA client is not yet implemented.
+- The MQL5 EA remains a prototype and has not been compiled or verified against a live terminal.
 - This prototype is not production-ready and must not be used to route trades.
 
 
 ## Read-only EA client (prototype)
 
-Source: `bridge/ea/NoAdsBridge.mq5`. It sends a heartbeat on a timer, polls for the sole allowlisted `read_snapshot` command, submits a snapshot of account identity, one configured symbol quote, active orders and positions, then acknowledges the command. It has **no MQL trade functions**.
+Source: `bridge/ea/NoAdsBridge.mq5`. It sends a heartbeat on a timer, polls for the sole allowlisted `read_snapshot` command, submits a snapshot of account identity, one configured symbol quote, active orders and positions, then acknowledges the command. Snapshot IDs are kept within the API identifier bounds. It has **no MQL trade functions**.
 
 To prepare a local MT5 demo terminal (not yet a verified test):
 1. Compile the EA in MetaEditor. Compilation has not been performed in this remote session because MetaEditor/MT5 is unavailable here.
