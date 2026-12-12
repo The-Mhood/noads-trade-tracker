@@ -49,3 +49,17 @@ Tests use a temporary SQLite database and loopback HTTP server. They cover auth,
 - Rate limiting, TLS proxy configuration, observability/metrics, backups/restore drills, and secret rotation procedure are not yet implemented.
 - A read-only MQL5 EA client is not yet implemented.
 - This prototype is not production-ready and must not be used to route trades.
+
+
+## Read-only EA client (prototype)
+
+Source: `bridge/ea/NoAdsBridge.mq5`. It sends a heartbeat on a timer, polls for the sole allowlisted `read_snapshot` command, submits a snapshot of account identity, one configured symbol quote, active orders and positions, then acknowledges the command. It has **no MQL trade functions**.
+
+To prepare a local MT5 demo terminal (not yet a verified test):
+1. Compile the EA in MetaEditor. Compilation has not been performed in this remote session because MetaEditor/MT5 is unavailable here.
+2. Enroll a terminal using the API; store the returned terminal token in a protected local EA input/config, not Git or chat.
+3. In MT5 terminal settings, add the bridge HTTPS origin to the Expert Advisors' allowed WebRequest URLs.
+4. Attach the EA to a chart, set the enrolled terminal ID/token, base URL and quote symbol, and observe logs/heartbeats. Do not enable any trading command; none exists in this EA.
+5. Verify API snapshot account login/server/platform identity matches the enrolled terminal and compare reported active orders/positions with the terminal manually.
+
+The EA snapshot intentionally marks historical deal coverage incomplete. Quote time is labeled as broker-server time (no timezone conversion is assumed). This is a monitoring prototype, not a broker-state finality proof or a production execution bridge.
