@@ -1,0 +1,34 @@
+name: MT5 bridge read-only CI
+
+on:
+  pull_request:
+    paths:
+      - "bridge/**"
+      - ".github/workflows/mt5-bridge-ci.yml"
+  push:
+    branches:
+      - "arena/self-hosted-mt5-bridge"
+    paths:
+      - "bridge/**"
+      - ".github/workflows/mt5-bridge-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Run bridge integration tests
+        env:
+          BRIDGE_ENROLLMENT_TOKEN: ci-only-secret-that-is-not-used-by-tests-000000
+        run: node --test bridge/server.test.mjs
+      - name: Syntax checks
+        run: |
+          node --check bridge/server.mjs
+          node --check bridge/server.test.mjs
