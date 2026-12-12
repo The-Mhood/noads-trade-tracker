@@ -23,7 +23,8 @@ The server defaults to binding `127.0.0.1:8787`. A reverse proxy can forward tra
 ## API slice
 
 - `GET /health` — public liveness only; not broker connectivity.
-- `POST /v1/enroll` — admin bearer token; body terminal identity (`terminalId`, numeric `login`, `server`, `platform: "mt5"`). Returns one-time terminal token. Duplicate enrollment returns 409; no re-enrollment/rotation route yet.
+- `POST /v1/enroll` — admin bearer token; body terminal identity (`terminalId`, numeric `login`, `server`, `platform: "mt5"`). Returns one-time terminal token. Duplicate enrollment returns 409.
+- `POST /v1/admin/terminals/:terminalId/token/rotate` — admin bearer token; issues a replacement terminal token and immediately revokes the previous token. The replacement is returned once; store it securely.
 - `POST /v1/admin/terminals/:terminalId/commands` — admin bearer token; currently accepts only `{ "type": "read_snapshot", "expiresInSeconds": 15..300 }`.
 - `POST /v1/terminals/:terminalId/heartbeat` — terminal bearer token; reports timestamp, terminal-connected flag, trading-allowed flag, and EA version.
 - `POST /v1/terminals/:terminalId/commands/poll` — terminal bearer token; one queued snapshot command at a time. Poll delivery is durably marked before returning.
