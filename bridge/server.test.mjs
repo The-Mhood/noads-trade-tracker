@@ -1,0 +1,91 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createBridge } from './server.mjs';
+
+const ADMIN = 'test-enrollment-secret-that-is-long-enough-0001';
+const identity = { terminalId: 'terminal_test01', login: '1234567', server: 'Broker-Demo', platform: 'mt5' };
+
+async function fixture(t) {
+  const dir = await mkdtemp(join(tmpdir(), 'mt5-bridge-test-'));
+  const bridge = createBridge({ dbPath: join(dir, 'test.sqlite'), enrollmentToken: ADMIN });
+  await new Promise(resolve => bridge.server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${bridge.server.address().port}`;
+  t.after(async () => {
+    await new Promise(resolve => bridge.server.close(resolve));
+    bridge.db.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  const request = (path, { method = 'GET', token, body } = {}) => fetch(base + path, {
+    method,
+    headers: { ...(token ? { authorization: `Bearer ${token}` } : {}),
+      ...(body ? { 'content-type': 'application/json' } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const enroll = async () => {
+    const response = await request('/v1/enroll', { method: 'POST', token: ADMIN, body: identity });
+    assert.equal(response.status, 201);
+    return response.json();
+  };
+  return { request, enroll };
+}
+
+test('health endpoint is public and identifies service', async t => {
+  const { request } = await fixture(t);
+  const res = await request('/health');
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).service, 'mt5-bridge');
+});
+
+test('enrollment requires admin secret and duplicate terminal is rejected', async t => {
+  const { request, enroll } = await fixture(t);
+  assert.equal((await request('/v1/enroll', { method: 'POST', body: identity })).status, 401);
+  await enroll();
+  assert.equal((await request('/v1/enroll', { method: 'POST', token: ADMIN, body: identity })).status, 409);
+});
+
+test('terminal bearer token authorizes heartbeat and snapshot; invalid token rejected', async t => {
+  const { request, enroll } = await fixture(t);
+  const { terminalToken } = await enroll();
+  const now = new Date().toISOString();
+  const heartbeat = { reportedAt: now, terminalConnected: true, tradingAllowed: false, eaVersion: '0.1.0' };
+  assert.equal((await request(`/v1/terminals/${identity.terminalId}/heartbeat`, {
+    method: 'POST', token: 'incorrect-token', body: heartbeat,
+  })).status, 401);
+  assert.equal((await request(`/v1/terminals/${identity.terminalId}/heartbeat`, {
+    method: 'POST', token: terminalToken, body: heartbeat,
+  })).status, 200);
+
+  const snapshot = { snapshotId: 'snapshot_0001', capturedAt: now, account: { balance: 1000, currency: 'USD' },
+    quote: { symbol: 'EURUSD', bid: 1.1, ask: 1.1002 }, orders: [], positions: [],
+    historyCoverage: { complete: false, from: now, to: now } };
+  const first = await request(`/v1/terminals/${identity.terminalId}/snapshots`, { method: 'POST', token: terminalToken, body: snapshot });
+  assert.equal(first.status, 201);
+  assert.equal((await request(`/v1/terminals/${identity.terminalId}/snapshots`, {
+    method: 'POST', token: terminalToken, body: snapshot,
+  })).status, 409);
+});
+
+test('only read_snapshot command can be enqueued, then poll and acknowledge', async t => {
+  const { request, enroll } = await fixture(t);
+  const { terminalToken } = await enroll();
+  const cmdPath = `/v1/admin/terminals/${identity.terminalId}/commands`;
+  assert.equal((await request(cmdPath, { method: 'POST', token: ADMIN,
+    body: { type: 'place_order', expiresInSeconds: 60 } })).status, 400);
+  const created = await request(cmdPath, { method: 'POST', token: ADMIN,
+    body: { type: 'read_snapshot', expiresInSeconds: 60 } });
+  assert.equal(created.status, 201);
+  const { commandId } = await created.json();
+
+  const pollPath = `/v1/terminals/${identity.terminalId}/commands/poll`;
+  const poll = await request(pollPath, { method: 'POST', token: terminalToken, body: { reportedAt: new Date().toISOString() } });
+  assert.equal(poll.status, 200);
+  assert.equal((await poll.json()).command.commandId, commandId);
+  const ackPath = `/v1/terminals/${identity.terminalId}/commands/${commandId}/ack`;
+  assert.equal((await request(ackPath, { method: 'POST', token: terminalToken,
+    body: { success: true, reportedAt: new Date().toISOString(), snapshotId: 'snapshot_0001' } })).status, 200);
+  assert.equal((await request(ackPath, { method: 'POST', token: terminalToken,
+    body: { success: true, reportedAt: new Date().toISOString() } })).status, 409);
+});
