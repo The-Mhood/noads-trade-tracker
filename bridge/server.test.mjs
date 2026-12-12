@@ -50,6 +50,7 @@ test('terminal bearer token authorizes heartbeat and snapshot; invalid token rej
   const { request, enroll } = await fixture(t);
   const { terminalToken } = await enroll();
   const now = new Date().toISOString();
+  const snapshotId = 'snapshot_valid01';
   const heartbeat = { reportedAt: now, terminalConnected: true, tradingAllowed: false, eaVersion: '0.1.0' };
   assert.equal((await request(`/v1/terminals/${identity.terminalId}/heartbeat`, {
     method: 'POST', token: 'incorrect-token', body: heartbeat,
@@ -100,7 +101,7 @@ test('only read_snapshot command can be enqueued, then poll and acknowledge', as
   })).status, 201);
   const ackPath = `/v1/terminals/${identity.terminalId}/commands/${commandId}/ack`;
   assert.equal((await request(ackPath, { method: 'POST', token: terminalToken,
-    body: { success: true, reportedAt: new Date().toISOString(), snapshotId: 'snapshot_0001' } })).status, 200);
+    body: { success: true, reportedAt: new Date().toISOString(), snapshotId } })).status, 200);
   assert.equal((await request(ackPath, { method: 'POST', token: terminalToken,
     body: { success: true, reportedAt: new Date().toISOString(), snapshotId } })).status, 409);
 });
