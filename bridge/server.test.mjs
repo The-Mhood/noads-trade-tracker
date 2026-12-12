@@ -101,5 +101,5 @@ test('only read_snapshot command can be enqueued, then poll and acknowledge', as
   assert.equal((await request(ackPath, { method: 'POST', token: terminalToken,
     body: { success: true, reportedAt: new Date().toISOString(), snapshotId: 'snapshot_0001' } })).status, 200);
   assert.equal((await request(ackPath, { method: 'POST', token: terminalToken,
-    body: { success: true, reportedAt: new Date().toISOString() } })).status, 409);
+    body: { success: true, reportedAt: new Date().toISOString(), snapshotId } })).status, 409);
 });
