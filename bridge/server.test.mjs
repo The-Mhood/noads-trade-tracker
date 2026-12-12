@@ -61,6 +61,11 @@ test('terminal bearer token authorizes heartbeat and snapshot; invalid token rej
   const snapshot = { snapshotId: 'snapshot_0001', capturedAt: now, account: { login: identity.login, server: identity.server, platform: 'mt5', balance: 1000, currency: 'USD' },
     quote: { symbol: 'EURUSD', bid: 1.1, ask: 1.1002 }, orders: [], positions: [],
     historyCoverage: { complete: false, from: now, to: now } };
+  const mismatched = { ...snapshot, snapshotId: 'snapshot_wrong01',
+    account: { ...snapshot.account, server: 'Other-Broker' } };
+  assert.equal((await request(`/v1/terminals/${identity.terminalId}/snapshots`, {
+    method: 'POST', token: terminalToken, body: mismatched,
+  })).status, 400);
   const first = await request(`/v1/terminals/${identity.terminalId}/snapshots`, { method: 'POST', token: terminalToken, body: snapshot });
   assert.equal(first.status, 201);
   assert.equal((await request(`/v1/terminals/${identity.terminalId}/snapshots`, {
