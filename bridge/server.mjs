@@ -155,6 +155,7 @@ export function createBridge({ dbPath = process.env.BRIDGE_DB_PATH ?? './bridge.
     terminal: db.prepare('SELECT * FROM terminals WHERE terminal_id = ?'),
     insertTerminal: db.prepare('INSERT INTO terminals(terminal_id, login, server, platform, token_hash, created_at) VALUES(?,?,?,?,?,?)'),
     updateHeartbeat: db.prepare('UPDATE terminals SET last_seen_at=?, terminal_connected=?, trading_allowed=? WHERE terminal_id=?'),
+    rotateToken: db.prepare('UPDATE terminals SET token_hash=? WHERE terminal_id=?'),
     enqueue: db.prepare('INSERT INTO commands(command_id, terminal_id, command_type, status, created_at, expires_at) VALUES(?,?,?,\'queued\',?,?)'),
     nextCommand: db.prepare('SELECT command_id, command_type, created_at, expires_at FROM commands WHERE terminal_id=? AND status=\'queued\' AND expires_at>? ORDER BY created_at LIMIT 1'),
     markDelivered: db.prepare('UPDATE commands SET status=\'delivered\', delivered_at=? WHERE command_id=? AND status=\'queued\''),
@@ -186,6 +187,16 @@ export function createBridge({ dbPath = process.env.BRIDGE_DB_PATH ?? './bridge.
         const createdAt = new Date(now()).toISOString();
         statements.insertTerminal.run(body.terminalId, body.login, body.server, body.platform, sha256(terminalToken), createdAt);
         return json(res, 201, { terminalId: body.terminalId, terminalToken, createdAt });
+      }
+
+      const tokenRotation = /^\\/v1\\/admin\\/terminals\\/([a-zA-Z0-9_-]{3,80})\\/token\\/rotate$/.exec(url.pathname);
+      if (req.method === 'POST' && tokenRotation) {
+        if (!equalSecret(bearer(req) ?? '', enrollmentToken)) return json(res, 401, { error: 'unauthorized' });
+        const terminalId = tokenRotation[1];
+        if (!statements.terminal.get(terminalId)) return json(res, 404, { error: 'terminal_not_enrolled' });
+        const terminalToken = randomBytes(32).toString('base64url');
+        statements.rotateToken.run(sha256(terminalToken), terminalId);
+        return json(res, 200, { terminalId, terminalToken, rotatedAt: new Date(now()).toISOString() });
       }
 
       const adminCommand = /^\/v1\/admin\/terminals\/([a-zA-Z0-9_-]{3,80})\/commands$/.exec(url.pathname);
