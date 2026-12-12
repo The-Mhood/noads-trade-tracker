@@ -68,7 +68,10 @@ bool HttpJson(string method, string path, string body, int &status, string &resp
 
 string SnapshotId()
 {
-   return InpTerminalId + "_" + TimeToString(TimeGMT(), TIME_DATE|TIME_SECONDS) + "_" + IntegerToString(MathRand());
+   MqlDateTime dt;
+   TimeToStruct(TimeGMT(), dt);
+   return InpTerminalId + StringFormat("_%04d%02d%02d_%02d%02d%02d_%d",
+      dt.year, dt.mon, dt.day, dt.hour, dt.min, dt.sec, MathRand());
 }
 
 string AccountSnapshotJson()
@@ -90,10 +93,13 @@ string QuoteSnapshotJson()
       return "{}";
    int digits = (int)SymbolInfoInteger(InpSnapshotSymbol, SYMBOL_DIGITS);
    string symbol = JsonEscape(InpSnapshotSymbol);
-   string quoteTime = TimeToString(tick.time, TIME_DATE|TIME_SECONDS);
-   return StringFormat("{\"symbol\":\"%s\",\"bid\":%s,\"ask\":%s,\"time\":\"%s\"}",
+   MqlDateTime brokerDt;
+   TimeToStruct(tick.time, brokerDt);
+   string brokerTime = StringFormat("%04d-%02d-%02dT%02d:%02d:%02d",
+      brokerDt.year, brokerDt.mon, brokerDt.day, brokerDt.hour, brokerDt.min, brokerDt.sec);
+   return StringFormat("{\"symbol\":\"%s\",\"bid\":%s,\"ask\":%s,\"time\":\"%s\",\"timeBasis\":\"broker_server\"}",
       symbol, DoubleToString(tick.bid, digits), DoubleToString(tick.ask, digits),
-      JsonEscape(quoteTime));
+      JsonEscape(brokerTime));
 }
 
 string OrdersJson()
