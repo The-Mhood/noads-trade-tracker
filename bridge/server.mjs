@@ -148,6 +148,23 @@ export function createBridge({ dbPath = process.env.BRIDGE_DB_PATH ?? './bridge.
         return json(res, 201, { terminalId: body.terminalId, terminalToken, createdAt });
       }
 
+      const adminCommand = /^\\/v1\\/admin\\/terminals\\/([a-zA-Z0-9_-]{3,80})\\/commands$/.exec(url.pathname);
+      if (req.method === 'POST' && adminCommand) {
+        if (!equalSecret(bearer(req) ?? '', enrollmentToken)) return json(res, 401, { error: 'unauthorized' });
+        const terminalId = adminCommand[1];
+        if (!statements.terminal.get(terminalId)) return json(res, 404, { error: 'terminal_not_enrolled' });
+        const body = await readJson(req);
+        if (body?.type !== 'read_snapshot' || !Number.isInteger(body.expiresInSeconds)
+          || body.expiresInSeconds < 15 || body.expiresInSeconds > 300) {
+          return json(res, 400, { error: 'invalid_read_only_command' });
+        }
+        const createdAt = new Date(now()).toISOString();
+        const expiresAt = new Date(now() + body.expiresInSeconds * 1000).toISOString();
+        const commandId = randomBytes(16).toString('hex');
+        statements.enqueue.run(commandId, terminalId, body.type, createdAt, expiresAt);
+        return json(res, 201, { commandId, type: body.type, status: 'queued', expiresAt });
+      }
+
       const match = /^\/v1\/terminals\/([a-zA-Z0-9_-]{3,80})\/(heartbeat|commands\/poll|snapshots|commands\/([a-zA-Z0-9_-]{8,80})\/ack)$/.exec(url.pathname);
       if (!match) return json(res, 404, { error: 'not_found' });
       const terminalId = match[1];
