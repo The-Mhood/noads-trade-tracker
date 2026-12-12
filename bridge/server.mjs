@@ -150,7 +150,8 @@ export function createBridge({ dbPath = process.env.BRIDGE_DB_PATH ?? './bridge.
       const match = /^\/v1\/terminals\/([a-zA-Z0-9_-]{3,80})\/(heartbeat|commands\/poll|snapshots|commands\/([a-zA-Z0-9_-]{8,80})\/ack)$/.exec(url.pathname);
       if (!match) return json(res, 404, { error: 'not_found' });
       const terminalId = match[1];
-      if (!authenticateTerminal(req, terminalId)) return json(res, 401, { error: 'unauthorized' });
+      const terminal = authenticateTerminal(req, terminalId);
+      if (!terminal) return json(res, 401, { error: 'unauthorized' });
       const route = match[2];
 
       if (req.method === 'POST' && route === 'heartbeat') {
