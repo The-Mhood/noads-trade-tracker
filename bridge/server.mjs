@@ -21,7 +21,8 @@ function matchesHash(secret, storedHash) {
   const actual = Buffer.from(sha256(secret), 'hex');
   const expected = Buffer.from(storedHash, 'hex');
   return expected.length === actual.length && timingSafeEqual(actual, expected);
-}\nfunction json(res, status, body) {
+}
+function json(res, status, body) {
   const payload = JSON.stringify(body);
   res.writeHead(status, {
     'content-type': 'application/json; charset=utf-8',
@@ -188,7 +189,8 @@ export function createBridge({ dbPath = process.env.BRIDGE_DB_PATH ?? './bridge.
           || !body.quote || typeof body.quote !== 'object'
           || !Array.isArray(body.orders) || !Array.isArray(body.positions)
           || !body.historyCoverage || typeof body.historyCoverage !== 'object'
-          || String(body.account.login ?? '') !== terminal.login\n          || body.account.server !== terminal.server || body.account.platform !== 'mt5') {
+          || String(body.account.login ?? '') !== terminal.login
+          || body.account.server !== terminal.server || body.account.platform !== 'mt5') {
           return json(res, 400, { error: 'invalid_snapshot' });
         }
         const receivedAt = new Date(now()).toISOString();
@@ -213,7 +215,8 @@ export function createBridge({ dbPath = process.env.BRIDGE_DB_PATH ?? './bridge.
         if (body.success === true && (typeof body.snapshotId !== 'string'
           || !statements.snapshotById.get(body.snapshotId, terminalId))) {
           return json(res, 400, { error: 'successful_ack_requires_received_snapshot' });
-        }\n        const result = statements.ack.run(new Date(now()).toISOString(), JSON.stringify({ success: body.success,
+        }
+        const result = statements.ack.run(new Date(now()).toISOString(), JSON.stringify({ success: body.success,
           snapshotId: body.snapshotId ?? null, errorCode: body.errorCode ?? null }), ackId, terminalId);
         if (Number(result.changes) !== 1) return json(res, 409, { error: 'command_not_acknowledgeable' });
         return json(res, 200, { accepted: true });
