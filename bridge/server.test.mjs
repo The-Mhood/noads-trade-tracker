@@ -32,6 +32,41 @@ async function fixture(t) {
   return { request, enroll };
 }
 
+test('admin terminal inventory requires admin auth and excludes token hashes', async t => {
+  const { request, enroll } = await fixture(t);
+  await enroll();
+  assert.equal((await request('/v1/admin/terminals')).status, 401);
+  const response = await request('/v1/admin/terminals', { token: ADMIN });
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.equal(payload.terminals.length, 1);
+  assert.equal(payload.terminals[0].terminalId, identity.terminalId);
+  assert.equal(payload.terminals[0].terminalConnected, false);
+  assert.equal(Object.hasOwn(payload.terminals[0], 'token_hash'), false);
+});
+
+test('admin latest snapshot returns accepted snapshot and requires admin auth', async t => {
+  const { request, enroll } = await fixture(t);
+  const { terminalToken } = await enroll();
+  const path = `/v1/admin/terminals/${identity.terminalId}/snapshots/latest`;
+  assert.equal((await request(path, { token: ADMIN })).status, 404);
+  assert.equal((await request(path)).status, 401);
+  const capturedAt = new Date().toISOString();
+  const snapshot = { snapshotId: 'snapshot_adminview01', capturedAt,
+    account: { login: identity.login, server: identity.server, platform: 'mt5', balance: 1000, equity: 1000, margin: 0, currency: 'USD' },
+    quote: { symbol: 'EURUSD', bid: 1.1, ask: 1.1002 }, orders: [], positions: [],
+    historyCoverage: { complete: false, from: null, to: capturedAt } };
+  assert.equal((await request(`/v1/terminals/${identity.terminalId}/snapshots`, { method: 'POST', token: terminalToken, body: snapshot })).status, 201);
+  const response = await request(path, { token: ADMIN });
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.equal(payload.snapshotId, snapshot.snapshotId);
+  assert.equal(payload.account.login, identity.login);
+  assert.equal(payload.quote.symbol, 'EURUSD');
+  const inventory = await request('/v1/admin/terminals', { token: ADMIN });
+  assert.equal((await inventory.json()).terminals[0].lastSnapshotAt, payload.receivedAt);
+});
+
 test('health endpoint is public and identifies service', async t => {
   const { request } = await fixture(t);
   const res = await request('/health');
