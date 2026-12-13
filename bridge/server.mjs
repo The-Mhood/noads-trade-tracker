@@ -202,7 +202,7 @@ export function createBridge({ dbPath = process.env.BRIDGE_DB_PATH ?? './bridge.
         return json(res, 200, { terminals });
       }
 
-      const latestSnapshotMatch = /^\\/v1\\/admin\\/terminals\\/([a-zA-Z0-9_-]{3,80})\\/snapshots\\/latest$/.exec(url.pathname);
+      const latestSnapshotMatch = /^\/v1\/admin\/terminals\/([a-zA-Z0-9_-]{3,80})\/snapshots\/latest$/.exec(url.pathname);
       if (req.method === 'GET' && latestSnapshotMatch) {
         if (!equalSecret(bearer(req) ?? '', enrollmentToken)) return json(res, 401, { error: 'unauthorized' });
         const terminalId = latestSnapshotMatch[1];
