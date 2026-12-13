@@ -153,6 +153,8 @@ export function createBridge({ dbPath = process.env.BRIDGE_DB_PATH ?? './bridge.
 
   const statements = {
     terminal: db.prepare('SELECT * FROM terminals WHERE terminal_id = ?'),
+    adminTerminals: db.prepare('SELECT terminal_id, login, server, platform, created_at, last_seen_at, terminal_connected, trading_allowed, last_snapshot_at FROM terminals ORDER BY created_at'),
+    latestSnapshot: db.prepare('SELECT snapshot_id, captured_at, received_at, account_json, quote_json, orders_json, positions_json, history_coverage_json FROM snapshots WHERE terminal_id = ? ORDER BY received_at DESC LIMIT 1'),
     insertTerminal: db.prepare('INSERT INTO terminals(terminal_id, login, server, platform, token_hash, created_at) VALUES(?,?,?,?,?,?)'),
     updateHeartbeat: db.prepare('UPDATE terminals SET last_seen_at=?, terminal_connected=?, trading_allowed=? WHERE terminal_id=?'),
     rotateToken: db.prepare('UPDATE terminals SET token_hash=? WHERE terminal_id=?'),
@@ -187,6 +189,30 @@ export function createBridge({ dbPath = process.env.BRIDGE_DB_PATH ?? './bridge.
         const createdAt = new Date(now()).toISOString();
         statements.insertTerminal.run(body.terminalId, body.login, body.server, body.platform, sha256(terminalToken), createdAt);
         return json(res, 201, { terminalId: body.terminalId, terminalToken, createdAt });
+      }
+
+      if (req.method === 'GET' && url.pathname === '/v1/admin/terminals') {
+        if (!equalSecret(bearer(req) ?? '', enrollmentToken)) return json(res, 401, { error: 'unauthorized' });
+        const terminals = statements.adminTerminals.all().map((row) => ({
+          terminalId: row.terminal_id, login: row.login, server: row.server, platform: row.platform,
+          createdAt: row.created_at, lastSeenAt: row.last_seen_at,
+          terminalConnected: Boolean(row.terminal_connected), tradingAllowed: Boolean(row.trading_allowed),
+          lastSnapshotAt: row.last_snapshot_at,
+        }));
+        return json(res, 200, { terminals });
+      }
+
+      const latestSnapshotMatch = /^\\/v1\\/admin\\/terminals\\/([a-zA-Z0-9_-]{3,80})\\/snapshots\\/latest$/.exec(url.pathname);
+      if (req.method === 'GET' && latestSnapshotMatch) {
+        if (!equalSecret(bearer(req) ?? '', enrollmentToken)) return json(res, 401, { error: 'unauthorized' });
+        const terminalId = latestSnapshotMatch[1];
+        if (!statements.terminal.get(terminalId)) return json(res, 404, { error: 'terminal_not_enrolled' });
+        const row = statements.latestSnapshot.get(terminalId);
+        if (!row) return json(res, 404, { error: 'snapshot_not_found' });
+        return json(res, 200, { snapshotId: row.snapshot_id, capturedAt: row.captured_at, receivedAt: row.received_at,
+          account: JSON.parse(row.account_json), quote: JSON.parse(row.quote_json),
+          orders: JSON.parse(row.orders_json), positions: JSON.parse(row.positions_json),
+          historyCoverage: JSON.parse(row.history_coverage_json) });
       }
 
       const tokenRotationPrefix = '/v1/admin/terminals/';
@@ -268,6 +294,7 @@ export function createBridge({ dbPath = process.env.BRIDGE_DB_PATH ?? './bridge.
           statements.insertSnapshot.run(body.snapshotId, terminalId, body.capturedAt, receivedAt,
             JSON.stringify(body.account), JSON.stringify(body.quote), JSON.stringify(body.orders),
             JSON.stringify(body.positions), JSON.stringify(body.historyCoverage));
+          db.prepare('UPDATE terminals SET last_snapshot_at=? WHERE terminal_id=?').run(receivedAt, terminalId);
         } catch (e) {
           if (String(e).includes('UNIQUE constraint')) return json(res, 409, { error: 'duplicate_snapshot_id' });
           throw e;
