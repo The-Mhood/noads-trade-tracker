@@ -1,0 +1,58 @@
+# MT5 Bridge — Milestone 1 Owner Handout
+
+## What this milestone checks
+
+This milestone is still **read-only**. The bridge can enroll an MT5 terminal, authenticate it, receive heartbeat/account snapshots, and let an authenticated admin inspect enrolled terminals and the latest snapshot. It does not place, modify, or close trades.
+
+## 1. Pull the latest branch
+
+From your existing repository clone:
+
+```bash
+git fetch origin
+git switch arena/self-hosted-mt5-bridge
+git pull --ff-only origin arena/self-hosted-mt5-bridge
+```
+
+If you are already on that branch, the switch command is harmless.
+
+## 2. Run the API checks locally
+
+Use Node.js 24 (the CI target):
+
+```bash
+node --version
+node --test bridge/server.test.mjs
+node --check bridge/server.mjs
+node --check bridge/server.test.mjs
+```
+
+Expected: the test suite completes with no failures. Please send me the full terminal output if any command fails. These tests use temporary SQLite databases and synthetic account data; they do not connect to a broker.
+
+## 3. Compile the EA in MetaEditor
+
+1. Open `bridge/ea/NoAdsBridge.mq5` in MetaEditor from your MT5 installation.
+2. Compile it (F7).
+3. Report the compiler result and any errors/warnings. Do not attach it to a live or prop-firm account.
+
+## 4. Demo-terminal preparation (when we have a TLS endpoint)
+
+The EA deliberately refuses a non-HTTPS bridge URL. Before attaching it to MT5, we need a reachable HTTPS host for the bridge service and an enrollment-issued terminal token. We have not deployed or provisioned that host yet; do not invent credentials or paste any token into chat.
+
+Once I provide the endpoint and enrollment instructions:
+- Use a demo account only.
+- In MT5, allow WebRequest for the exact bridge HTTPS origin in Tools → Options → Expert Advisors.
+- Configure the terminal ID, issued terminal token, bridge URL, and a symbol available on that demo account.
+- Observe heartbeat and snapshot delivery. The admin inventory should show last-seen / last-snapshot timestamps and the latest snapshot endpoint should return the same demo account identity.
+- No order execution is part of this test.
+
+## Report back
+
+Send:
+- Node test output (pass/fail summary).
+- MetaEditor compile outcome.
+- After HTTPS setup: whether the terminal heartbeat and snapshot appeared, plus any red error messages from the MT5 Experts/Journal tabs. Redact credentials and tokens.
+
+## What is next after this milestone
+
+I will continue the next batch in parallel: hardening the bridge lifecycle and admin observability, then designing a guarded execution boundary (no order sending until separately reviewed and demo-tested). For the wider app, I will map the existing repository structure and implement the non-execution product slices without weakening the risk, idempotency, UNKNOWN, or POC evidence gates.
