@@ -97,3 +97,17 @@ node --check server/app.test.mjs
 ```
 
 The app integration tests were run in the session runtime against the matching implementation: **3/3 passed**. Remote GitHub Actions results are not yet available.
+
+
+## Backend runtime entrypoint/config checkpoint (2026-12-14)
+
+Added `server/start.mjs` with validated configuration and graceful SIGINT/SIGTERM shutdown. Environment keys: `WEBHOOK_TOKEN` and `ADMIN_TOKEN` (each at least 32 chars and distinct in actual deployment), optional `HOST` (defaults loopback `127.0.0.1`), `PORT` (defaults 8787; must be 1–65535), and `APP_DB_PATH` (defaults `./app.sqlite`). Template: `server/.env.example` contains placeholders only. The backend uses Node built-ins; no npm dependencies were added. Admin bearer comparison now uses constant-time hash comparison.
+
+After pulling, run the backend checks:
+
+```bash
+node --test bridge/server.test.mjs server/pipeline/inputs/alertInbox.test.mjs server/app.test.mjs server/start.test.mjs
+for f in server/*.mjs server/*.test.mjs server/pipeline/inputs/*.mjs server/pipeline/inputs/*.test.mjs; do node --check "$f"; done
+```
+
+The backend subset executed in the session runtime: **10/10 tests passed** (3 HTTP integration + 5 inbox + 2 runtime config). Remote CI has not yet returned a run. To start the API, set environment variables privately and run `node server/start.mjs`; do not use the example placeholder secrets as production values. At present no frontend or trade execution service is connected.
