@@ -256,3 +256,14 @@ Added `server/start.mjs` executable runtime with `readConfig` validation for sec
 ## 18. Signal audit read model batch (2026-12-14)
 
 Added a SQLite `signal_audit_events` table and admin-authenticated `GET /v1/audit?limit=50` endpoint (bounded 1–100). Webhook inbox outcomes now emit sanitized event types `signal_received`, `signal_rejected`, or `signal_duplicate`, linked by signal UUID and timestamp; audit rows contain status/reason only, not webhook raw body or secrets. `server/app.test.mjs` now verifies admin auth and audit event ordering for accepted/replayed alerts. This remains read-only and does not execute trades. Local exact-remote source validation and Actions run are pending; endpoint event insertion currently occurs immediately after inbox processing (not yet transactionally coupled).
+
+## 19. Read-model atomicity and dashboard foundation milestone (2026-12-14)
+
+Follow-up source changes since sections 14–18:
+- Added admin-authenticated `GET /v1/summary` for totals, signal status aggregates, audit-event type aggregates, latest signal time, and an explicit `execution: disabled` marker.
+- Wrapped webhook inbox and associated audit writes in a SQLite immediate transaction, with rollback if the paired work fails. This resolves the non-atomic follow-on-write note from §18.
+- Added React 18 + TypeScript + Vite root dashboard foundation: connection panel, memory-only admin bearer input, overview metrics, recent signal feed with status filtering, audit feed, manual refresh and 15-second refresh; responsive dark CSS.
+- Vite dev server uses same-origin `/api` proxy to local API so the browser avoids CORS preflight/config for local development.
+- Added root package scripts, TypeScript config, Vite config, and root README. Dependency set is limited to React/React DOM, Vite, plugin-react and TypeScript typings/compiler.
+
+**Owner checkpoint:** remote PR branch now contains the dashboard and read-model slice. GitHub Actions are unavailable and are not being treated as validation. This dashboard milestone requires owner-side local build and integration checks as documented in the milestone handout. It remains a read-only monitor; no execution controls are introduced.
