@@ -142,3 +142,56 @@ The admin API now has a read-only dashboard summary endpoint:
 
 No GitHub Actions test is being relied upon. The code has been implemented by source inspection, but this checkpoint's exact branch code has not yet been executed in a local runtime in this session. Please wait for my explicit “pull now” notice before syncing your device; I am continuing with the next implementation batch.
 
+
+
+## Dashboard foundation milestone — local device test instructions (2026-12-14)
+
+A first read-only dashboard shell is now included at the repository root using React 18 + TypeScript + Vite. It provides:
+- API connection fields (default Vite same-origin proxy at `/api`), with the admin bearer token held in React memory only and not written to browser storage.
+- Summary cards for total inbox signals, accepted/rejected counts and audit-event total.
+- Signal feed (latest 50 records), status filter, timestamps, entry/SL/TP fields, rejection reasons.
+- Audit trail (latest 50), status styling, refresh control, and 15-second refresh while an admin token is entered.
+- Responsive dark monitoring layout for desktop/mobile.
+- Execution prominently remains disabled/read-only. No broker accounts, credentials, risk settings, order submit controls, or trading capabilities are implemented in this UI slice.
+
+### Local dashboard bring-up
+
+Use Node 22+ on your Mac. From repository root:
+
+```bash
+npm install
+```
+
+Terminal 1 — start the API. Configure `WEBHOOK_TOKEN` and `ADMIN_TOKEN` privately in your shell (each >=32 characters; distinct), and start the service:
+
+```bash
+node server/start.mjs
+```
+
+Terminal 2 — start the dashboard dev server:
+
+```bash
+npm run dev
+```
+
+Open the Vite URL shown in terminal (default `http://127.0.0.1:5173`). Dashboard API traffic is routed through Vite's `/api` proxy to `http://127.0.0.1:8787`, avoiding local browser CORS setup. Enter the same admin token configured for the API in the dashboard's admin token field, then press CONNECT.
+
+### Manual dashboard test checklist
+
+1. API unavailable: dashboard displays a visible fetch error instead of silently rendering successful data.
+2. Wrong admin token: UI reports authentication failure and does not cache the token.
+3. Correct admin token: summary totals load; signal and audit lists display.
+4. Submit an authorized test webhook to the local API; click REFRESH and verify the new signal plus audit events appear. Duplicate replay should show the duplicate audit type.
+5. Select RECEIVED / REJECTED filters; each narrows the feed and ALL restores the list.
+6. Resize to phone viewport; connection fields, cards, feed table (horizontal scroll), and audit history remain accessible.
+7. Close/reopen browser tab: admin token should not persist.
+8. Confirm no order placement, broker connection, or trade execution UI is present.
+
+Build sanity check (run locally; no Actions required):
+
+```bash
+npm run build
+```
+
+Please report build output and any UI/API behavior defects. This checkpoint is implemented on the remote branch; I am doing a final source audit and handoff update before I tell you to pull.
+
