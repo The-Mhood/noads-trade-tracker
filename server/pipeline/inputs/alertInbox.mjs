@@ -44,7 +44,7 @@ export function initializeSignalInbox(db) {
 /** Durable webhook inbox only. Does not construct an executable instruction or dispatch trades. */
 export function receiveTradingViewAlert({ db, webhookToken, authorization, rawBody, now = () => Date.now() }) {
   if (!webhookToken || webhookToken.length < 32) throw new Error('webhook token must be at least 32 characters');
-  const bearer = typeof authorization === 'string' ? /^Bearer ([^\\s]+)$/.exec(authorization)?.[1] : undefined;
+  const bearer = typeof authorization === 'string' ? /^Bearer ([^\s]+)$/.exec(authorization)?.[1] : undefined;
   if (!authorized(bearer, webhookToken)) return { status: 401, body: { error: 'unauthorized' } };
   if (typeof rawBody !== 'string' || rawBody.length === 0) return { status: 400, body: { error: 'json_body_required' } };
   if (Buffer.byteLength(rawBody, 'utf8') > MAX_BYTES) return { status: 413, body: { error: 'body_too_large' } };
