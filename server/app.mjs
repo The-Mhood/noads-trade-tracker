@@ -11,6 +11,11 @@ function json(res, status, body) {
   res.end(content);
 }
 function bearer(req) { return /^Bearer ([^\s]+)$/.exec(req.headers.authorization ?? '')?.[1] ?? null; }
+function sameSecret(candidate, expected) {
+  if (typeof candidate !== 'string' || typeof expected !== 'string') return false;
+  const hash = value => createHash('sha256').update(value, 'utf8').digest();
+  return timingSafeEqual(hash(candidate), hash(expected));
+}
 async function readBody(req) {
   const chunks = []; let bytes = 0;
   for await (const chunk of req) {
@@ -36,7 +41,7 @@ export function createApp({ dbPath = './app.sqlite', webhookToken, adminToken, n
         return json(res, result.status, result.body);
       }
       if (req.method === 'GET' && url.pathname === '/v1/signals') {
-        if (!sameSecret(bearer(req), adminToken) return json(res, 401, { error: 'unauthorized' });
+        if (!sameSecret(bearer(req), adminToken)) return json(res, 401, { error: 'unauthorized' });
         const limitParam = url.searchParams.get('limit');
         const limit = limitParam === null ? 50 : Number(limitParam);
         if (!Number.isInteger(limit) || limit < 1 || limit > 100) return json(res, 400, { error: 'invalid_limit' });
@@ -48,7 +53,7 @@ export function createApp({ dbPath = './app.sqlite', webhookToken, adminToken, n
       }
       const detail = /^\/v1\/signals\/([a-f0-9-]{36})$/.exec(url.pathname);
       if (req.method === 'GET' && detail) {
-        if (bearer(req) !== adminToken) return json(res, 401, { error: 'unauthorized' });
+        if (!sameSecret(bearer(req), adminToken)) return json(res, 401, { error: 'unauthorized' });
         const row = db.prepare('SELECT * FROM inbound_signals WHERE id = ?').get(detail[1]);
         if (!row) return json(res, 404, { error: 'signal_not_found' });
         return json(res, 200, { id: row.id, fingerprint: row.fingerprint, source: row.source,
