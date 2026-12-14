@@ -14,8 +14,7 @@ async function fixture(t) {
   await new Promise(resolve => bridge.server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${bridge.server.address().port}`;
   t.after(async () => {
-    await new Promise(resolve => bridge.server.close(resolve));
-    bridge.db.close();
+    await bridge.close();
     await rm(dir, { recursive: true, force: true });
   });
   const request = (path, { method = 'GET', token, body } = {}) => fetch(base + path, {
@@ -181,4 +180,13 @@ test('only read_snapshot command can be enqueued, then poll and acknowledge', as
     body: { success: true, reportedAt: new Date().toISOString(), snapshotId } })).status, 200);
   assert.equal((await request(ackPath, { method: 'POST', token: terminalToken,
     body: { success: true, reportedAt: new Date().toISOString(), snapshotId } })).status, 409);
+});
+
+test('bridge close drains the HTTP server and is safe to await repeatedly', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'mt5-bridge-close-'));
+  const bridge = createBridge({ dbPath: join(dir, 'close.sqlite'), enrollmentToken: ADMIN });
+  await new Promise(resolve => bridge.server.listen(0, '127.0.0.1', resolve));
+  await Promise.all([bridge.close(), bridge.close()]);
+  assert.equal(bridge.server.listening, false);
+  await rm(dir, { recursive: true, force: true });
 });
