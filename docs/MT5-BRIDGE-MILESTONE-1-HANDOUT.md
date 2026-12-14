@@ -131,3 +131,14 @@ node --check server/app.mjs
 node --check server/app.test.mjs
 ```
 Remote Actions and exact-source local test outcome have not yet been confirmed.
+
+## Read-model and transaction consistency checkpoint (2026-12-14)
+
+The admin API now has a read-only dashboard summary endpoint:
+
+- `GET /v1/summary` (admin bearer required) reports total inbox signals, audit-event totals, counts grouped by signal status and audit event type, the latest signal timestamp, and explicitly returns `execution: disabled`.
+- Webhook intake now wraps the inbox insertion and associated audit event write in a SQLite `BEGIN IMMEDIATE` transaction. The transaction commits together or rolls back on an exception, preventing an accepted/rejected inbox record from being left without its corresponding audit record due to a follow-on write failure.
+- Added an HTTP integration assertion for summary authentication and aggregate counts.
+
+No GitHub Actions test is being relied upon. The code has been implemented by source inspection, but this checkpoint's exact branch code has not yet been executed in a local runtime in this session. Please wait for my explicit “pull now” notice before syncing your device; I am continuing with the next implementation batch.
+
