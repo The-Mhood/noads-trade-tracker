@@ -60,3 +60,18 @@ Send:
 ## What is next after this milestone
 
 I will continue the next batch in parallel: hardening the bridge lifecycle and admin observability, then designing a guarded execution boundary (no order sending until separately reviewed and demo-tested). For the wider app, I will map the existing repository structure and implement the non-execution product slices without weakening the risk, idempotency, UNKNOWN, or POC evidence gates.
+
+
+## Webhook inbox foundation checkpoint (2026-12-14)
+
+The backend now has a standalone durable TradingView alert inbox module at `server/pipeline/inputs/alertInbox.mjs`. It validates bearer auth, payload version/action/symbol, coerces string numerics, requires a positive stop-loss, stores raw and normalized payload plus rejection reason, dedupes byte-identical replays, and enforces a 16 KiB body cap. This is **inbox-only**: response explicitly marks `execution: disabled`; it does not size or send trades. Five native Node tests cover auth, numeric coercion, replay dedupe, missing SL, malformed/oversized input. CI now includes these tests and syntax checks for `server/**`.
+
+Run locally after pulling:
+
+```bash
+node --test bridge/server.test.mjs server/pipeline/inputs/alertInbox.test.mjs
+node --check server/pipeline/inputs/alertInbox.mjs
+node --check server/pipeline/inputs/alertInbox.test.mjs
+```
+
+The isolated tests were run in the session runtime against an equivalent implementation: **5/5 passed**. GitHub Actions for the remote commit has not yet been observed. This is not a full HTTP app route yet; the next batch will wire this module into the server composition seam and expand audit/read models.
