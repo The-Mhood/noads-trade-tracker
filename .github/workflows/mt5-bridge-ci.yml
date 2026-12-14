@@ -1,9 +1,10 @@
-name: MT5 bridge read-only CI
+name: Bridge and webhook inbox CI
 
 on:
   pull_request:
     paths:
       - "bridge/**"
+      - "server/**"
       - ".github/workflows/mt5-bridge-ci.yml"
   push:
     branches:
@@ -27,8 +28,10 @@ jobs:
       - name: Run bridge integration tests
         env:
           BRIDGE_ENROLLMENT_TOKEN: ci-only-secret-that-is-not-used-by-tests-000000
-        run: node --test bridge/server.test.mjs
+        run: node --test bridge/server.test.mjs server/pipeline/inputs/alertInbox.test.mjs
       - name: Syntax checks
         run: |
           node --check bridge/server.mjs
           node --check bridge/server.test.mjs
+          node --check server/pipeline/inputs/alertInbox.mjs
+          node --check server/pipeline/inputs/alertInbox.test.mjs
