@@ -19,7 +19,7 @@ const fmtTime = (value: string | null) => value ? new Date(value).toLocaleString
 const fmtCount = (value?: number) => (value ?? 0).toLocaleString();
 
 export default function App() {
-  const [apiBase, setApiBase] = useState('http://127.0.0.1:8787');
+  const [apiBase, setApiBase] = useState('/api');
   const [adminToken, setAdminToken] = useState('');
   const [summary, setSummary] = useState<Summary | null>(null);
   const [signals, setSignals] = useState<Signal[]>([]);
@@ -102,7 +102,7 @@ export default function App() {
         <section className="connectionPanel">
           <div className="panelHeading"><span>API CONNECTION</span><span className="tinyTag">LOCAL / PRIVATE</span></div>
           <div className="connectionFields">
-            <label>API BASE URL<input value={apiBase} onChange={event => setApiBase(event.target.value)} placeholder="http://127.0.0.1:8787" spellCheck={false} /></label>
+            <label>API BASE URL<input value={apiBase} onChange={event => setApiBase(event.target.value)} placeholder="/api (Vite proxy to local API)" spellCheck={false} /></label>
             <label>ADMIN BEARER TOKEN<input type="password" value={adminToken} onChange={event => setAdminToken(event.target.value)} placeholder="Paste local admin token" autoComplete="off" /></label>
             <button className="connectButton" onClick={() => void refresh()} disabled={busy}>{busy ? 'CONNECTING…' : 'CONNECT →'}</button>
           </div>
