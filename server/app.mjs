@@ -46,14 +46,21 @@ export function createApp({ dbPath = './app.sqlite', webhookToken, adminToken, n
       if (req.method === 'GET' && url.pathname === '/health') return json(res, 200, { status: 'ok', service: 'noads-trade-tracker-api', time: new Date(now()).toISOString() });
       if (req.method === 'POST' && url.pathname === '/v1/webhooks/tradingview') {
         const rawBody = await readBody(req);
-        const result = receiveTradingViewAlert({ db, webhookToken, authorization: req.headers.authorization, rawBody, now });
-        if (result.status !== 401 && result.status !== 413 && result.status !== 400 && result.body?.signalId) {
-          const type = result.body.status === 'duplicate_ignored' ? 'signal_duplicate' : result.body.status === 'rejected' ? 'signal_rejected' : 'signal_received';
-          insertAudit.run(randomUUID(), result.body.signalId, new Date(now()).toISOString(), type, result.status, result.body.reason ?? null);
-        } else if (result.status === 400 && result.body?.signalId) {
-          insertAudit.run(randomUUID(), result.body.signalId, new Date(now()).toISOString(), 'signal_rejected', result.status, result.body.reason ?? null);
+        db.exec('BEGIN IMMEDIATE');
+        try {
+          const result = receiveTradingViewAlert({ db, webhookToken, authorization: req.headers.authorization, rawBody, now });
+          if (result.status !== 401 && result.status !== 413 && result.status !== 400 && result.body?.signalId) {
+            const type = result.body.status === 'duplicate_ignored' ? 'signal_duplicate' : result.body.status === 'rejected' ? 'signal_rejected' : 'signal_received';
+            insertAudit.run(randomUUID(), result.body.signalId, new Date(now()).toISOString(), type, result.status, result.body.reason ?? null);
+          } else if (result.status === 400 && result.body?.signalId) {
+            insertAudit.run(randomUUID(), result.body.signalId, new Date(now()).toISOString(), 'signal_rejected', result.status, result.body.reason ?? null);
+          }
+          db.exec('COMMIT');
+          return json(res, result.status, result.body);
+        } catch (error) {
+          try { db.exec('ROLLBACK'); } catch {}
+          throw error;
         }
-        return json(res, result.status, result.body);
       }
       if (req.method === 'GET' && url.pathname === '/v1/signals') {
         if (!sameSecret(bearer(req), adminToken)) return json(res, 401, { error: 'unauthorized' });
