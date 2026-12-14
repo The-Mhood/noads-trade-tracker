@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, timingSafeEqual, randomUUID } from 'node:crypto';
 import { initializeSignalInbox, receiveTradingViewAlert } from './pipeline/inputs/alertInbox.mjs';
 
 const MAX_BODY_BYTES = 16 * 1024;
@@ -31,6 +31,15 @@ export function createApp({ dbPath = './app.sqlite', webhookToken, adminToken, n
   if (!adminToken || adminToken.length < 32) throw new Error('ADMIN_TOKEN must be at least 32 characters');
   const db = new DatabaseSync(dbPath);
   initializeSignalInbox(db);
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS signal_audit_events (
+      id TEXT PRIMARY KEY, signal_id TEXT, occurred_at TEXT NOT NULL,
+      event_type TEXT NOT NULL CHECK(event_type IN ('signal_received','signal_rejected','signal_duplicate')),
+      http_status INTEGER NOT NULL, reason TEXT
+    );
+    CREATE INDEX IF NOT EXISTS signal_audit_occurred_at ON signal_audit_events(occurred_at);
+  `);
+  const insertAudit = db.prepare('INSERT INTO signal_audit_events (id, signal_id, occurred_at, event_type, http_status, reason) VALUES (?, ?, ?, ?, ?, ?)');
   const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url ?? '/', 'http://app.local');
@@ -38,6 +47,12 @@ export function createApp({ dbPath = './app.sqlite', webhookToken, adminToken, n
       if (req.method === 'POST' && url.pathname === '/v1/webhooks/tradingview') {
         const rawBody = await readBody(req);
         const result = receiveTradingViewAlert({ db, webhookToken, authorization: req.headers.authorization, rawBody, now });
+        if (result.status !== 401 && result.status !== 413 && result.status !== 400 && result.body?.signalId) {
+          const type = result.body.status === 'duplicate_ignored' ? 'signal_duplicate' : result.body.status === 'rejected' ? 'signal_rejected' : 'signal_received';
+          insertAudit.run(randomUUID(), result.body.signalId, new Date(now()).toISOString(), type, result.status, result.body.reason ?? null);
+        } else if (result.status === 400 && result.body?.signalId) {
+          insertAudit.run(randomUUID(), result.body.signalId, new Date(now()).toISOString(), 'signal_rejected', result.status, result.body.reason ?? null);
+        }
         return json(res, result.status, result.body);
       }
       if (req.method === 'GET' && url.pathname === '/v1/signals') {
@@ -50,6 +65,14 @@ export function createApp({ dbPath = './app.sqlite', webhookToken, adminToken, n
         return json(res, 200, { signals: rows.map(row => ({ id: row.id, fingerprint: row.fingerprint,
           source: row.source, receivedAt: row.received_at, instruction: row.normalized_json ? JSON.parse(row.normalized_json) : null,
           status: row.status, rejectReason: row.reject_reason })), limit });
+      }
+      if (req.method === 'GET' && url.pathname === '/v1/audit') {
+        if (!sameSecret(bearer(req), adminToken)) return json(res, 401, { error: 'unauthorized' });
+        const limitParam = url.searchParams.get('limit');
+        const limit = limitParam === null ? 50 : Number(limitParam);
+        if (!Number.isInteger(limit) || limit < 1 || limit > 100) return json(res, 400, { error: 'invalid_limit' });
+        const events = db.prepare('SELECT id, signal_id, occurred_at, event_type, http_status, reason FROM signal_audit_events ORDER BY occurred_at DESC, id DESC LIMIT ?').all(limit);
+        return json(res, 200, { events: events.map(e => ({ id: e.id, signalId: e.signal_id, occurredAt: e.occurred_at, type: e.event_type, httpStatus: e.http_status, reason: e.reason })), limit });
       }
       const detail = /^\/v1\/signals\/([a-f0-9-]{36})$/.exec(url.pathname);
       if (req.method === 'GET' && detail) {
