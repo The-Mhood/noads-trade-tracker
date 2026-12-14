@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { initializeSignalInbox, receiveTradingViewAlert } from './pipeline/inputs/alertInbox.mjs';
 
 const MAX_BODY_BYTES = 16 * 1024;
@@ -35,7 +36,7 @@ export function createApp({ dbPath = './app.sqlite', webhookToken, adminToken, n
         return json(res, result.status, result.body);
       }
       if (req.method === 'GET' && url.pathname === '/v1/signals') {
-        if (bearer(req) !== adminToken) return json(res, 401, { error: 'unauthorized' });
+        if (!sameSecret(bearer(req), adminToken) return json(res, 401, { error: 'unauthorized' });
         const limitParam = url.searchParams.get('limit');
         const limit = limitParam === null ? 50 : Number(limitParam);
         if (!Number.isInteger(limit) || limit < 1 || limit > 100) return json(res, 400, { error: 'invalid_limit' });
