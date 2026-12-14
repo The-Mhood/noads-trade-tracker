@@ -42,6 +42,14 @@ test('webhook route stores signal, dedupes replay, and admin can list it', async
   assert.equal(signals.length, 1);
   assert.equal(signals[0].id, acceptedBody.signalId);
   assert.equal(signals[0].instruction.stopLoss, 90);
+  assert.equal((await request('/v1/summary')).status, 401);
+  const summaryResponse = await request('/v1/summary', { token: ADMIN });
+  assert.equal(summaryResponse.status, 200);
+  const summary = await summaryResponse.json();
+  assert.deepEqual(summary.totals, { signals: 1, auditEvents: 2 });
+  assert.deepEqual(summary.signalsByStatus, { received: 1 });
+  assert.deepEqual(summary.auditEventsByType, { signal_duplicate: 1, signal_received: 1 });
+  assert.equal(summary.execution, 'disabled');
   assert.equal((await request('/v1/audit')).status, 401);
   const audit = await request('/v1/audit?limit=10', { token: ADMIN });
   assert.equal(audit.status, 200);
