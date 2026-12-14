@@ -111,3 +111,23 @@ for f in server/*.mjs server/*.test.mjs server/pipeline/inputs/*.mjs server/pipe
 ```
 
 The backend subset executed in the session runtime: **10/10 tests passed** (3 HTTP integration + 5 inbox + 2 runtime config). Remote CI has not yet returned a run. To start the API, set environment variables privately and run `node server/start.mjs`; do not use the example placeholder secrets as production values. At present no frontend or trade execution service is connected.
+
+
+## Signal audit read-model checkpoint (2026-12-14)
+
+Added a persisted audit event table and an admin-token-protected read-only endpoint:
+- `GET /v1/audit?limit=50` returns recent event records; limit is restricted to 1–100.
+- Inbound outcomes are recorded as `signal_received`, `signal_rejected`, or `signal_duplicate`, with signal UUID, timestamp, HTTP status, and validation reason where applicable.
+- Audit events do not include raw webhook bodies or credentials. The endpoint requires the same admin bearer token as signal list/detail.
+- Added integration assertions for unauthorized access and accepted/replay audit entries.
+
+No trade execution, risk sizing, or broker connection is added. Note: audit insertion is currently a follow-on write after inbox processing, not one atomic transaction; hardening that consistency boundary remains queued.
+
+After pulling, run the full commands listed above; especially:
+
+```bash
+node --test bridge/server.test.mjs server/pipeline/inputs/alertInbox.test.mjs server/app.test.mjs server/start.test.mjs
+node --check server/app.mjs
+node --check server/app.test.mjs
+```
+Remote Actions and exact-source local test outcome have not yet been confirmed.
