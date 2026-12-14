@@ -1,5 +1,9 @@
 # MT5 Bridge — Milestone 1 Owner Handout
 
+## Latest code checkpoint (2026-12-14)
+
+Bridge shutdown is now graceful: the HTTP server closes before SQLite, the close operation returns a promise, and repeated close calls share the same result. The test fixture uses the same lifecycle API and includes an idempotent-close regression test. This is code-reviewed by inspection only in this session; GitHub Actions has not yet reported a run for the latest commit.
+
 ## What this milestone checks
 
 This milestone is still **read-only**. The bridge can enroll an MT5 terminal, authenticate it, receive heartbeat/account snapshots, and let an authenticated admin inspect enrolled terminals and the latest snapshot. It does not place, modify, or close trades.
