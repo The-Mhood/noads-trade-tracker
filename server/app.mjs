@@ -66,6 +66,21 @@ export function createApp({ dbPath = './app.sqlite', webhookToken, adminToken, n
           source: row.source, receivedAt: row.received_at, instruction: row.normalized_json ? JSON.parse(row.normalized_json) : null,
           status: row.status, rejectReason: row.reject_reason })), limit });
       }
+      if (req.method === 'GET' && url.pathname === '/v1/summary') {
+        if (!sameSecret(bearer(req), adminToken)) return json(res, 401, { error: 'unauthorized' });
+        const signalCounts = db.prepare('SELECT status, count(*) AS count FROM inbound_signals GROUP BY status').all();
+        const auditCounts = db.prepare('SELECT event_type, count(*) AS count FROM signal_audit_events GROUP BY event_type').all();
+        const totalSignals = db.prepare('SELECT count(*) AS count FROM inbound_signals').get().count;
+        const totalAuditEvents = db.prepare('SELECT count(*) AS count FROM signal_audit_events').get().count;
+        const latestSignal = db.prepare('SELECT received_at FROM inbound_signals ORDER BY received_at DESC, id DESC LIMIT 1').get();
+        return json(res, 200, {
+          totals: { signals: totalSignals, auditEvents: totalAuditEvents },
+          signalsByStatus: Object.fromEntries(signalCounts.map(row => [row.status, row.count])),
+          auditEventsByType: Object.fromEntries(auditCounts.map(row => [row.event_type, row.count])),
+          latestSignalAt: latestSignal?.received_at ?? null,
+          execution: 'disabled'
+        });
+      }
       if (req.method === 'GET' && url.pathname === '/v1/audit') {
         if (!sameSecret(bearer(req), adminToken)) return json(res, 401, { error: 'unauthorized' });
         const limitParam = url.searchParams.get('limit');
