@@ -45,7 +45,7 @@ export function createApp({ dbPath = './app.sqlite', webhookToken, adminToken, n
           source: row.source, receivedAt: row.received_at, instruction: row.normalized_json ? JSON.parse(row.normalized_json) : null,
           status: row.status, rejectReason: row.reject_reason })), limit });
       }
-      const detail = /^\\/v1\\/signals\\/([a-f0-9-]{36})$/.exec(url.pathname);
+      const detail = /^\/v1\/signals\/([a-f0-9-]{36})$/.exec(url.pathname);
       if (req.method === 'GET' && detail) {
         if (bearer(req) !== adminToken) return json(res, 401, { error: 'unauthorized' });
         const row = db.prepare('SELECT * FROM inbound_signals WHERE id = ?').get(detail[1]);
