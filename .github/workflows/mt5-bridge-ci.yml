@@ -11,6 +11,7 @@ on:
       - "arena/self-hosted-mt5-bridge"
     paths:
       - "bridge/**"
+      - "server/**"
       - ".github/workflows/mt5-bridge-ci.yml"
 
 permissions:
@@ -28,10 +29,12 @@ jobs:
       - name: Run bridge integration tests
         env:
           BRIDGE_ENROLLMENT_TOKEN: ci-only-secret-that-is-not-used-by-tests-000000
-        run: node --test bridge/server.test.mjs server/pipeline/inputs/alertInbox.test.mjs
+        run: node --test bridge/server.test.mjs server/pipeline/inputs/alertInbox.test.mjs server/app.test.mjs
       - name: Syntax checks
         run: |
           node --check bridge/server.mjs
           node --check bridge/server.test.mjs
           node --check server/pipeline/inputs/alertInbox.mjs
           node --check server/pipeline/inputs/alertInbox.test.mjs
+          node --check server/app.mjs
+          node --check server/app.test.mjs
