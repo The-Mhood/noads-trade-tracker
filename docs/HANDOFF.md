@@ -251,3 +251,8 @@ Created a dependency-free durable TradingView alert inbox at `server/pipeline/in
 ## 17. Backend runtime config/entrypoint batch (2026-12-14)
 
 Added `server/start.mjs` executable runtime with `readConfig` validation for secret length, host, port bounds, DB path and local-loopback default; graceful SIGINT/SIGTERM shutdown. Added `server/start.test.mjs` (2 config tests) and `server/.env.example` placeholder template (no secrets). `server/app.mjs` admin token checks use constant-time SHA-256 digest comparison. CI executes 10 backend tests across inbox, HTTP composition and startup config, and syntax-checks the new files. Local backend suite result: 10/10 passed. Latest GitHub Actions remains unobserved. Owner's launch command, environment descriptions and test commands are in the milestone handout. No frontend or trade execution integration yet; continue product batch in these gated increments.
+
+
+## 18. Signal audit read model batch (2026-12-14)
+
+Added a SQLite `signal_audit_events` table and admin-authenticated `GET /v1/audit?limit=50` endpoint (bounded 1–100). Webhook inbox outcomes now emit sanitized event types `signal_received`, `signal_rejected`, or `signal_duplicate`, linked by signal UUID and timestamp; audit rows contain status/reason only, not webhook raw body or secrets. `server/app.test.mjs` now verifies admin auth and audit event ordering for accepted/replayed alerts. This remains read-only and does not execute trades. Local exact-remote source validation and Actions run are pending; endpoint event insertion currently occurs immediately after inbox processing (not yet transactionally coupled).
