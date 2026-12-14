@@ -75,3 +75,25 @@ node --check server/pipeline/inputs/alertInbox.test.mjs
 ```
 
 The isolated tests were run in the session runtime against an equivalent implementation: **5/5 passed**. GitHub Actions for the remote commit has not yet been observed. This is not a full HTTP app route yet; the next batch will wire this module into the server composition seam and expand audit/read models.
+
+
+## Backend HTTP API composition checkpoint (2026-12-14)
+
+Added `server/app.mjs` to compose the SQLite signal inbox into a dependency-free Node HTTP API:
+- `GET /health` — non-secret service health.
+- `POST /v1/webhooks/tradingview` — bearer-authenticated alert intake, capped request body, durable dedupe.
+- `GET /v1/signals?limit=50` — admin-authenticated read-only signal list (limit 1–100).
+- `GET /v1/signals/:uuid` — admin-authenticated detail, including stored raw payload.
+- Graceful, idempotent `close()` closes HTTP before SQLite.
+
+Added `server/app.test.mjs` for HTTP integration checks and expanded CI to run app + inbox + bridge tests and syntax checks, on both PR and push paths. **This API is still inbox/read-only; there is no execution route.**
+
+Run checks after pulling:
+
+```bash
+node --test bridge/server.test.mjs server/pipeline/inputs/alertInbox.test.mjs server/app.test.mjs
+node --check server/app.mjs
+node --check server/app.test.mjs
+```
+
+The app integration tests were run in the session runtime against the matching implementation: **3/3 passed**. Remote GitHub Actions results are not yet available.
