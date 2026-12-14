@@ -29,7 +29,7 @@ jobs:
       - name: Run bridge integration tests
         env:
           BRIDGE_ENROLLMENT_TOKEN: ci-only-secret-that-is-not-used-by-tests-000000
-        run: node --test bridge/server.test.mjs server/pipeline/inputs/alertInbox.test.mjs server/app.test.mjs
+        run: node --test bridge/server.test.mjs server/pipeline/inputs/alertInbox.test.mjs server/app.test.mjs server/start.test.mjs
       - name: Syntax checks
         run: |
           node --check bridge/server.mjs
@@ -38,3 +38,5 @@ jobs:
           node --check server/pipeline/inputs/alertInbox.test.mjs
           node --check server/app.mjs
           node --check server/app.test.mjs
+          node --check server/start.mjs
+          node --check server/start.test.mjs
