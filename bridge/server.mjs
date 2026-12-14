@@ -326,7 +326,19 @@ export function createBridge({ dbPath = process.env.BRIDGE_DB_PATH ?? './bridge.
     }
   });
 
-  return { server, db, close() { server.close(); db.close(); } };
+  let closePromise;
+  function close() {
+    if (closePromise) return closePromise;
+    closePromise = new Promise((resolve, reject) => {
+      server.close((error) => {
+        if (error) return reject(error);
+        try { db.close(); resolve(); } catch (dbError) { reject(dbError); }
+      });
+    });
+    return closePromise;
+  }
+
+  return { server, db, close };
 }
 
 if (import.meta.url === new URL(process.argv[1] ?? '', 'file://').href) {
