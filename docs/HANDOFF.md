@@ -231,3 +231,8 @@ To hand this to another assistant, say: "Read docs/HANDOFF.md first, then docs/p
 ## 13. Self-hosted MT5 bridge direction (2026-12-12)
 
 Owner selected a project-owned self-hosted MT5 bridge as the preferred execution integration to build, following persistent MetaApi connection instability. This direction does not claim MetaApi POC-1 PASS and does not authorize live trading. Engineering starts with read-only bridge heartbeat and account snapshots; order execution remains feature-gated and requires separate demo validation and review. Architecture and staged delivery are documented in [SELF-HOSTED-MT5-BRIDGE.md](SELF-HOSTED-MT5-BRIDGE.md). Keep the bridge as a swappable adapter and preserve existing risk, idempotency, protection-readback, reconciliation, audit, and UNKNOWN fences. High availability means supervised restart/recovery and alerting; 100% uptime cannot be promised. VPS costs and SLO remain undecided.
+
+
+## 14. Bridge lifecycle hardening checkpoint (2026-12-14)
+
+Updated `bridge/server.mjs` so shutdown is graceful and awaitable: the HTTP server drains/closes before the SQLite connection closes, and repeated calls reuse a single close promise. `bridge/server.test.mjs` now uses this lifecycle in teardown and includes an idempotent-close regression case. `docs/MT5-BRIDGE-MILESTONE-1-HANDOUT.md` records the checkpoint. The commits are pushed to `arena/self-hosted-mt5-bridge`; no Actions run surfaced for the latest SHA during this session, so execution tests remain unverified. Owner should pull and run the handout's Node tests/syntax checks, then compile the EA when convenient. Product UI/API foundations remain the next engineering batch, while order execution stays gated.
