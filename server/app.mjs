@@ -68,7 +68,7 @@ export function createApp({ dbPath = './app.sqlite', webhookToken, adminToken, n
         const limit = limitParam === null ? 50 : Number(limitParam);
         if (!Number.isInteger(limit) || limit < 1 || limit > 100) return json(res, 400, { error: 'invalid_limit' });
         const rows = db.prepare(`SELECT id, fingerprint, source, received_at, normalized_json, status, reject_reason
-          FROM inbound_signals ORDER BY received_at DESC, id DESC LIMIT ?`).all(limit);
+          FROM inbound_signals ORDER BY received_at DESC, rowid DESC LIMIT ?`).all(limit);
         return json(res, 200, { signals: rows.map(row => ({ id: row.id, fingerprint: row.fingerprint,
           source: row.source, receivedAt: row.received_at, instruction: row.normalized_json ? JSON.parse(row.normalized_json) : null,
           status: row.status, rejectReason: row.reject_reason })), limit });
