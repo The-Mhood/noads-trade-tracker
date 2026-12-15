@@ -14,7 +14,7 @@ Keep that terminal running. The API listens on `http://127.0.0.1:8787` by defaul
 
 ## 2. Send a valid test alert
 
-In a second terminal, enter the **same webhook token configured for the running API**. The input is hidden as you type:
+In a second terminal, enter the **same `WEBHOOK_TOKEN` configured in the API process**. This is **not** the `ADMIN_TOKEN` you enter in the dashboard; the two secrets serve different endpoints and should be distinct. The input is hidden as you type. If the request returns `401`, the entered value does not match the `WEBHOOK_TOKEN` used by the currently running API process:
 
 ```bash
 read -s "WEBHOOK_TOKEN?Enter the configured WEBHOOK_TOKEN: "
@@ -39,7 +39,7 @@ When finished, clear the shell variable:
 unset WEBHOOK_TOKEN
 ```
 
-**Do not** type the literal text `YOUR_WEBHOOK_TOKEN`; it is only a placeholder and will correctly produce HTTP `401 Unauthorized`.
+**Do not** type the literal text `YOUR_WEBHOOK_TOKEN`; it is only a placeholder and will correctly produce HTTP `401 Unauthorized`. A correct-looking payload cannot compensate for a wrong token. The API intentionally returns the same generic unauthorized response rather than revealing which secret was expected.
 
 ## 4. Confirm in the dashboard
 
