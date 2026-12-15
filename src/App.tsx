@@ -26,15 +26,17 @@ export default function App() {
   const [events, setEvents] = useState<AuditEvent[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [connectionMessage, setConnectionMessage] = useState('Not connected yet.');
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
   const [filter, setFilter] = useState<'all' | 'received' | 'rejected'>('all');
 
   const refresh = useCallback(async () => {
     setBusy(true);
     setError('');
+    setConnectionMessage('Connecting to API…');
     const base = apiBase.trim().replace(/\/$/, '');
-    if (!base) { setError('Enter the API base URL.'); setBusy(false); return; }
-    if (!adminToken.trim()) { setError('Enter the admin bearer token. It is kept in memory only.'); setBusy(false); return; }
+    if (!base) { setError('Enter the API base URL.'); setConnectionMessage('Connection failed.'); setBusy(false); return; }
+    if (!adminToken.trim()) { setError('Enter the admin bearer token. It is kept in memory only.'); setConnectionMessage('Connection failed.'); setBusy(false); return; }
     const headers = { Authorization: `Bearer ${adminToken.trim()}` };
     try {
       const [summaryResponse, signalsResponse, auditResponse] = await Promise.all([
@@ -57,8 +59,11 @@ export default function App() {
       setSignals(signalData.signals);
       setEvents(auditData.events);
       setLastUpdated(new Date().toISOString());
+      setConnectionMessage(`Connected successfully. Loaded ${signalData.signals.length} signals and ${auditData.events.length} audit events.`);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not reach API.');
+      const message = cause instanceof Error ? cause.message : 'Could not reach API.';
+      setError(message);
+      setConnectionMessage(`Connection failed: ${message}`);
     } finally {
       setBusy(false);
     }
@@ -104,9 +109,9 @@ export default function App() {
           <div className="connectionFields">
             <label>API BASE URL<input value={apiBase} onChange={event => setApiBase(event.target.value)} placeholder="/api (Vite proxy to local API)" spellCheck={false} /></label>
             <label>ADMIN BEARER TOKEN<input type="password" value={adminToken} onChange={event => setAdminToken(event.target.value)} placeholder="Paste local admin token" autoComplete="off" /></label>
-            <button className="connectButton" onClick={() => void refresh()} disabled={busy}>{busy ? 'CONNECTING…' : 'CONNECT →'}</button>
+            <button type="button" className="connectButton" onClick={() => { void refresh(); }} disabled={busy}>{busy ? 'CONNECTING…' : 'CONNECT →'}</button>
           </div>
-          <div className="connectionFoot"><span>Token is not saved to browser storage.</span><span>Last sync: {fmtTime(lastUpdated)}</span></div>
+          <div className="connectionFoot"><span>{connectionMessage}</span><span>Token is not saved to browser storage. · Last sync: {fmtTime(lastUpdated)}</span></div>
         </section>
 
         {error && <div className="errorBanner"><span>!</span> {error}</div>}
