@@ -27,16 +27,26 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [connectionMessage, setConnectionMessage] = useState('Not connected yet.');
+  const [connectionState, setConnectionState] = useState<'idle' | 'connecting' | 'connected' | 'error'>('idle');
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
   const [filter, setFilter] = useState<'all' | 'received' | 'rejected'>('all');
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (isConnectAttempt = false) => {
     setBusy(true);
     setError('');
-    setConnectionMessage('Connecting to API…');
+    if (isConnectAttempt) {
+      setConnectionState('connecting');
+      setConnectionMessage('Connecting to API…');
+    }
     const base = apiBase.trim().replace(/\/$/, '');
-    if (!base) { setError('Enter the API base URL.'); setConnectionMessage('Connection failed.'); setBusy(false); return; }
-    if (!adminToken.trim()) { setError('Enter the admin bearer token. It is kept in memory only.'); setConnectionMessage('Connection failed.'); setBusy(false); return; }
+    if (!base) {
+      const message = 'Enter the API base URL.';
+      setError(message); setConnectionState('error'); setConnectionMessage(`Connection failed: ${message}`); setBusy(false); return;
+    }
+    if (!adminToken.trim()) {
+      const message = 'Enter the admin bearer token. It is kept in memory only.';
+      setError(message); setConnectionState('error'); setConnectionMessage(`Connection failed: ${message}`); setBusy(false); return;
+    }
     const headers = { Authorization: `Bearer ${adminToken.trim()}` };
     try {
       const [summaryResponse, signalsResponse, auditResponse] = await Promise.all([
@@ -59,10 +69,12 @@ export default function App() {
       setSignals(signalData.signals);
       setEvents(auditData.events);
       setLastUpdated(new Date().toISOString());
+      setConnectionState('connected');
       setConnectionMessage(`Connected successfully. Loaded ${signalData.signals.length} signals and ${auditData.events.length} audit events.`);
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : 'Could not reach API.';
       setError(message);
+      setConnectionState('error');
       setConnectionMessage(`Connection failed: ${message}`);
     } finally {
       setBusy(false);
@@ -71,7 +83,7 @@ export default function App() {
 
   useEffect(() => {
     if (!adminToken) return;
-    const timer = window.setInterval(() => { void refresh(); }, 15000);
+    const timer = window.setInterval(() => { void refresh(false); }, 15000);
     return () => window.clearInterval(timer);
   }, [adminToken, refresh]);
 
@@ -99,7 +111,7 @@ export default function App() {
             <h1>Signal overview<span>.</span></h1>
             <p className="subtext">Monitor incoming TradingView alerts and their audit trail.</p>
           </div>
-          <button className="refreshButton" onClick={() => void refresh()} disabled={busy}>
+          <button type="button" className="refreshButton" onClick={() => void refresh(false)} disabled={busy}>
             <span className={busy ? 'spin' : ''}>↻</span> {busy ? 'SYNCING' : 'REFRESH'}
           </button>
         </section>
@@ -109,9 +121,12 @@ export default function App() {
           <div className="connectionFields">
             <label>API BASE URL<input value={apiBase} onChange={event => setApiBase(event.target.value)} placeholder="/api (Vite proxy to local API)" spellCheck={false} /></label>
             <label>ADMIN BEARER TOKEN<input type="password" value={adminToken} onChange={event => setAdminToken(event.target.value)} placeholder="Paste local admin token" autoComplete="off" /></label>
-            <button type="button" className="connectButton" onClick={() => { void refresh(); }} disabled={busy}>{busy ? 'CONNECTING…' : 'CONNECT →'}</button>
+            <button type="button" className={`connectButton ${connectionState}`} onClick={() => { void refresh(true); }} disabled={busy} aria-live="polite" aria-busy={connectionState === 'connecting'}>
+              <span className={connectionState === 'connecting' ? 'spin connectGlyph' : 'connectGlyph'}>↻</span>{' '}
+              {connectionState === 'connecting' ? 'CONNECTING…' : connectionState === 'connected' ? 'CONNECTED ✓' : 'CONNECT →'}
+            </button>
           </div>
-          <div className="connectionFoot"><span>{connectionMessage}</span><span>Token is not saved to browser storage. · Last sync: {fmtTime(lastUpdated)}</span></div>
+          <div className="connectionFoot" aria-live="polite"><span>{connectionMessage}</span><span>Token is not saved to browser storage. · Last sync: {fmtTime(lastUpdated)}</span></div>
         </section>
 
         {error && <div className="errorBanner"><span>!</span> {error}</div>}
