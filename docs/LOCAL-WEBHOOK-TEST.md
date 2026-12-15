@@ -18,10 +18,10 @@ In a second terminal, enter the **same webhook token configured for the running 
 
 ```bash
 read -s "WEBHOOK_TOKEN?Enter the configured WEBHOOK_TOKEN: "
-printf '\\n'
-curl -i -X POST http://127.0.0.1:8787/v1/webhooks/tradingview \\
-  -H "Authorization: Bearer ${WEBHOOK_TOKEN}" \\
-  -H "Content-Type: application/json" \\
+printf '\n'
+curl -i -X POST http://127.0.0.1:8787/v1/webhooks/tradingview \
+  -H "Authorization: Bearer ${WEBHOOK_TOKEN}" \
+  -H "Content-Type: application/json" \
   -d '{"v":1,"action":"buy","symbol":"EURUSD","entry":"1.1000","sl":"1.0950","tp":"1.1100"}'
 ```
 
