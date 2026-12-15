@@ -36,10 +36,12 @@ Open the URL Vite prints (default `http://127.0.0.1:5173`) and enter the API's a
 ## Local validation
 
 ```bash
+npm test
 npm run build
-node --test bridge/server.test.mjs server/pipeline/inputs/alertInbox.test.mjs server/app.test.mjs server/start.test.mjs
 for f in server/*.mjs server/*.test.mjs server/pipeline/inputs/*.mjs server/pipeline/inputs/*.test.mjs; do node --check "$f"; done
 ```
+
+For a safe webhook acceptance/replay test, follow [the local webhook test handout](docs/LOCAL-WEBHOOK-TEST.md).
 
 Compile `bridge/ea/NoAdsBridge.mq5` using MetaEditor on the owner’s MT5 machine. Use a demo terminal only when a proper HTTPS bridge endpoint and enrollment credentials are provisioned. See [the milestone handout](docs/MT5-BRIDGE-MILESTONE-1-HANDOUT.md) and [the architecture](docs/ARCHITECTURE.md).
 
