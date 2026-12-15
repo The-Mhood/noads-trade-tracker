@@ -93,7 +93,7 @@ export function createApp({ dbPath = './app.sqlite', webhookToken, adminToken, n
         const limitParam = url.searchParams.get('limit');
         const limit = limitParam === null ? 50 : Number(limitParam);
         if (!Number.isInteger(limit) || limit < 1 || limit > 100) return json(res, 400, { error: 'invalid_limit' });
-        const events = db.prepare('SELECT id, signal_id, occurred_at, event_type, http_status, reason FROM signal_audit_events ORDER BY occurred_at DESC, id DESC LIMIT ?').all(limit);
+        const events = db.prepare('SELECT id, signal_id, occurred_at, event_type, http_status, reason FROM signal_audit_events ORDER BY occurred_at DESC, rowid DESC LIMIT ?').all(limit);
         return json(res, 200, { events: events.map(e => ({ id: e.id, signalId: e.signal_id, occurredAt: e.occurred_at, type: e.event_type, httpStatus: e.http_status, reason: e.reason })), limit });
       }
       const detail = /^\/v1\/signals\/([a-f0-9-]{36})$/.exec(url.pathname);
