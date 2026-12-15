@@ -195,3 +195,12 @@ npm run build
 
 Please report build output and any UI/API behavior defects. This checkpoint is implemented on the remote branch; I am doing a final source audit and handoff update before I tell you to pull.
 
+
+
+## 2026-12-15 dashboard and regression-test update
+
+The API connection control now has explicit visual states: orange before connection, an orange pulse with a rotating glyph while the user starts a connection, and lemon-green after the API authentication and data load succeed. A failed attempt returns the control to orange with a visible error. The separate REFRESH button is back to lemon-green; scheduled background refreshes do not animate the Connect control.
+
+Two read-model ordering fixes use SQLite insertion order as the tie-break when multiple signals or audit events share the same timestamp. This prevents random UUID ordering from making a newer duplicate event appear behind an older receipt.
+
+The root `package.json` now defines `npm test` for the four Node test files. A token-safe webhook walkthrough is in [LOCAL-WEBHOOK-TEST.md](LOCAL-WEBHOOK-TEST.md). The exact-source changes have been committed to the branch; the owner should run `npm test` and `npm run build` locally after pulling. GitHub Actions is not being treated as proof, and no broker order-execution test is part of this milestone.
