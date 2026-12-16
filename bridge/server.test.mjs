@@ -190,3 +190,44 @@ test('bridge close drains the HTTP server and is safe to await repeatedly', asyn
   assert.equal(bridge.server.listening, false);
   await rm(dir, { recursive: true, force: true });
 });
+
+test('expired delivered commands transition to expired and reject late acknowledgements', async t => {
+  let clock = Date.now();
+  const dir = await mkdtemp(join(tmpdir(), 'mt5-bridge-expiry-'));
+  const bridge = createBridge({ dbPath: join(dir, 'expiry.sqlite'), enrollmentToken: ADMIN, now: () => clock });
+  await new Promise(resolve => bridge.server.listen(0, '127.0.0.1', resolve));
+  t.after(async () => { await bridge.close(); await rm(dir, { recursive: true, force: true }); });
+  const base = `http://127.0.0.1:${bridge.server.address().port}`;
+  const request = (path, { method = 'GET', token, body } = {}) => fetch(base + path, {
+    method, headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body ? { 'content-type': 'application/json' } : {}) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const enrollment = await request('/v1/enroll', { method: 'POST', token: ADMIN, body: identity });
+  assert.equal(enrollment.status, 201);
+  const { terminalToken } = await enrollment.json();
+
+  const commandPath = `/v1/admin/terminals/${identity.terminalId}/commands`;
+  const created = await request(commandPath, { method: 'POST', token: ADMIN,
+    body: { type: 'read_snapshot', expiresInSeconds: 15 } });
+  assert.equal(created.status, 201);
+  const { commandId } = await created.json();
+
+  const pollPath = `/v1/terminals/${identity.terminalId}/commands/poll`;
+  const delivered = await request(pollPath, { method: 'POST', token: terminalToken,
+    body: { reportedAt: new Date(clock).toISOString() } });
+  assert.equal(delivered.status, 200);
+  assert.equal((await delivered.json()).command.commandId, commandId);
+  assert.equal(bridge.db.prepare('SELECT status FROM commands WHERE command_id=?').get(commandId).status, 'delivered');
+
+  clock += 16_000;
+  const expiredPoll = await request(pollPath, { method: 'POST', token: terminalToken,
+    body: { reportedAt: new Date(clock).toISOString() } });
+  assert.equal(expiredPoll.status, 200);
+  assert.equal((await expiredPoll.json()).command, null);
+  assert.equal(bridge.db.prepare('SELECT status FROM commands WHERE command_id=?').get(commandId).status, 'expired');
+
+  const lateAckPath = `/v1/terminals/${identity.terminalId}/commands/${commandId}/ack`;
+  const lateAck = await request(lateAckPath, { method: 'POST', token: terminalToken,
+    body: { success: false, reportedAt: new Date(clock).toISOString(), errorCode: 'late_response' } });
+  assert.equal(lateAck.status, 409);
+});
