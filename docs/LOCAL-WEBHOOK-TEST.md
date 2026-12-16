@@ -1,81 +1,63 @@
-# Local webhook test handout
+# Local webhook and dashboard smoke test
 
-This test verifies the local TradingView alert intake, duplicate handling, and dashboard visibility. It does **not** place trades; execution remains disabled.
+This checks the local API, the TradingView-compatible URL-token route, dashboard authentication, signal persistence and audit visibility. It does **not** place trades; execution remains disabled.
 
-## 1. Configure persistent local credentials and start the API
+## 1. Create persistent local credentials
 
-The backend now loads the repository-root `.env` automatically. It is ignored by Git. In Terminal 1, from the repository root, first stop the currently running API with `Ctrl+C`. Then preserve the exact secrets already used for the successful webhook test by writing the values from that same shell to the private file:
-
-```zsh
-if [ -z "${WEBHOOK_TOKEN:-}" ] || [ -z "${ADMIN_TOKEN:-}" ]; then
-  echo "ERROR: both token variables must be present in this API Terminal. Do not overwrite .env."
-else
-  umask 077
-  cat > .env <<EOF
-WEBHOOK_TOKEN=${WEBHOOK_TOKEN}
-ADMIN_TOKEN=${ADMIN_TOKEN}
-HOST=127.0.0.1
-PORT=8787
-APP_DB_PATH=./app.sqlite
-EOF
-  printf '%s' "$ADMIN_TOKEN" | pbcopy
-  printf 'Saved local credentials. Admin token copied for the dashboard.\n'
-fi
-```
-
-This preserves the webhook secret that just passed the `202`/duplicate test. The copied clipboard value is the API's matching admin token. Do not print either secret or commit `.env`.
-
-Start the API again in Terminal 1:
+From the repository root:
 
 ```bash
+npm run setup:local
+```
+
+This creates `.env` only if it does not already exist. It generates separate random webhook/admin tokens and sets local API defaults. The file is git-ignored and created with owner-only permissions. It never prints the secret values. If `.env` already exists, it is left unchanged.
+
+## 2. Start the API
+
+Copy the admin token to your clipboard (without printing it), then start the API:
+
+```bash
+sed -n 's/^ADMIN_TOKEN=//p' .env | pbcopy
 node server/start.mjs
 ```
 
-Keep that terminal running. The API listens on `http://127.0.0.1:8787` by default. It reads the same `.env` file on every restart, so a separate Terminal no longer needs to recreate the secrets. If the save command reports that a token variable is empty, do not write the file; return to the shell where the successful API was started and repeat there.
+Keep this Terminal running. It listens on `http://127.0.0.1:8787`. The API automatically loads the repository-root `.env`; shell-exported values take precedence over values in the file.
 
-## 2. Send a valid test alert
+## 3. Connect the dashboard
 
-In Terminal 2, paste the copied token into the hidden prompt below. This must be the **same `WEBHOOK_TOKEN` that was generated in Terminal 1**. It is **not** the `ADMIN_TOKEN` entered in the dashboard.
+In a second Terminal:
 
 ```bash
-read -s "WEBHOOK_TOKEN?Enter the configured WEBHOOK_TOKEN: "
-printf '\n'
-curl -i -X POST http://127.0.0.1:8787/v1/webhooks/tradingview \
-  -H "Authorization: Bearer ${WEBHOOK_TOKEN}" \
-  -H "Content-Type: application/json" \
-  -d '{"v":1,"action":"buy","symbol":"EURUSD","entry":"1.1000","sl":"1.0950","tp":"1.1100"}'
+npm run dev
 ```
 
-Expected: HTTP `202 Accepted`, JSON status `received`, and `execution: disabled`.
+Open `http://127.0.0.1:5173`. Paste the admin token copied in Step 2 into ADMIN BEARER TOKEN, then click CONNECT.
 
-## 3. Replay the exact same request
+Expected: `Connected successfully`. The dashboard should display any previously stored signals and audit events. For the known prior local test, expect one signal and two audit events if `app.sqlite` was retained. A fresh database will show zero until a webhook is sent.
 
-Run the same `curl` request again without changing even one character in the JSON body.
+If the dashboard returns `Admin authentication failed`, select the entire token field and paste again from the API's `.env`. The admin token is different from the webhook token. Do not rotate secrets merely to retry the dashboard.
 
-Expected: HTTP `200 OK` and JSON status `duplicate_ignored`. This replay should not create a second signal record.
+## 4. Optional local webhook route smoke test
 
-When finished, clear the shell variable:
+TradingView's alert configuration supplies a webhook URL and alert-message body, not a custom Authorization-header field. The backend therefore supports a per-user secret in the URL path:
 
-```bash
+`POST /v1/webhooks/tradingview/{WEBHOOK_TOKEN}`
+
+To test this route locally, open a third Terminal and run:
+
+```zsh
+WEBHOOK_TOKEN="$(sed -n 's/^WEBHOOK_TOKEN=//p' .env)"
+curl -i -X POST "http://127.0.0.1:8787/v1/webhooks/tradingview/${WEBHOOK_TOKEN}" \
+  -H "Content-Type: application/json" \
+  -d '{"v":1,"action":"buy","symbol":"EURUSD","entry":"1.1000","sl":"1.0950","tp":"1.1100"}'
 unset WEBHOOK_TOKEN
 ```
 
-**Do not** type the literal text `YOUR_WEBHOOK_TOKEN`; it is only a placeholder and will correctly produce HTTP `401 Unauthorized`. A correct-looking payload cannot compensate for a wrong token. If you see `401`, verify that the hidden prompt received the clipboard value generated in Terminal 1 and that the API was started in that same Terminal 1 after setting `WEBHOOK_TOKEN`. The API intentionally returns a generic unauthorized response rather than revealing which secret was expected.
+Expected on the first send of that exact body: HTTP `202`, `status: received`. Sending the exact same request again returns HTTP `200`, `status: duplicate_ignored`.
 
-## 4. Confirm in the dashboard
+The previous bearer-header route remains supported for local callers. Do not paste the URL/token into chat or screenshots. Production use still requires a public HTTPS endpoint on port 443 and proxy/access-log redaction; localhost is not reachable by TradingView.
 
-Open `http://127.0.0.1:5173`. In the ADMIN BEARER TOKEN field, select the old masked value, paste the admin token copied in Step 1, and click **CONNECT**. That token is for the dashboard only; it is distinct from the webhook token.
-
-Expected:
-- Inbox signals: `1`
-- Received: `1`
-- Audit events: `2` (one `signal_received`, one `signal_duplicate`)
-- The newest audit event is `signal_duplicate`.
-- Execution remains disabled.
-
-The dashboard keeps the admin token in page memory only. After a full browser reload, enter it again.
-
-## 5. Run automated checks
+## 5. Automated checks
 
 From the repository root:
 
@@ -84,4 +66,4 @@ npm test
 npm run build
 ```
 
-These commands exercise the local application and bridge tests and compile the production dashboard. They do not contact a broker or execute orders.
+The root suite currently contains 23 Node test cases. These tests and the frontend build do not connect to MT5 and do not execute orders.
