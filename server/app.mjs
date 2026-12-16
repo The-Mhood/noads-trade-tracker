@@ -44,11 +44,23 @@ export function createApp({ dbPath = './app.sqlite', webhookToken, adminToken, n
     try {
       const url = new URL(req.url ?? '/', 'http://app.local');
       if (req.method === 'GET' && url.pathname === '/health') return json(res, 200, { status: 'ok', service: 'noads-trade-tracker-api', time: new Date(now()).toISOString() });
-      if (req.method === 'POST' && url.pathname === '/v1/webhooks/tradingview') {
+      const webhookPathPrefix = '/v1/webhooks/tradingview/';
+      const webhookPathToken = url.pathname.startsWith(webhookPathPrefix)
+        ? url.pathname.slice(webhookPathPrefix.length) : null;
+      if (req.method === 'POST' && (url.pathname === '/v1/webhooks/tradingview' || webhookPathToken !== null)) {
+        // TradingView supplies a webhook URL and POST body, not a custom Authorization header.
+        // Retain bearer-header support for local callers and accept a per-user URL token for TradingView.
+        let authorization = req.headers.authorization;
+        if (webhookPathToken !== null) {
+          if (!/^[A-Za-z0-9_-]{32,128}$/.test(webhookPathToken)) {
+            return json(res, 401, { error: 'unauthorized' });
+          }
+          authorization = `Bearer ${webhookPathToken}`;
+        }
         const rawBody = await readBody(req);
         db.exec('BEGIN IMMEDIATE');
         try {
-          const result = receiveTradingViewAlert({ db, webhookToken, authorization: req.headers.authorization, rawBody, now });
+          const result = receiveTradingViewAlert({ db, webhookToken, authorization, rawBody, now });
           if (result.status !== 401 && result.status !== 413 && result.status !== 400 && result.body?.signalId) {
             const type = result.body.status === 'duplicate_ignored' ? 'signal_duplicate' : result.body.status === 'rejected' ? 'signal_rejected' : 'signal_received';
             insertAudit.run(randomUUID(), result.body.signalId, new Date(now()).toISOString(), type, result.status, result.body.reason ?? null);
