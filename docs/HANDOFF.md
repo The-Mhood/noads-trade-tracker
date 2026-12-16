@@ -281,7 +281,7 @@ Follow-up source changes since sections 14–18:
 - The owner reported a local webhook test on 2026-12-16: first request returned **HTTP 202** with `status: received` and `execution: disabled`; the byte-identical replay returned **HTTP 200** with `status: duplicate_ignored` and the same signal ID. This verifies the local webhook-token path and duplicate handling for that tested payload.
 - The dashboard screenshot still showed **Admin authentication failed**. This is separate from webhook authentication: the API accepts `WEBHOOK_TOKEN`, while dashboard reads require the matching `ADMIN_TOKEN`. The owner should copy the `ADMIN_TOKEN` from the same shell/environment used to start the currently running API and paste it into the dashboard. Do not rotate it unless it is genuinely unavailable.
 - The owner previously reported 18 passing / 1 failing tests; the failing audit-order assertion was fixed by ordering same-timestamp signal/audit rows by SQLite `rowid DESC`. That regression has not yet been rerun on the owner's Mac after the fix.
-- A root `npm test` script was added. It now runs the four root Node test files; bridge test additions increase the combined suite to **22 test cases**. The latest local suite/build result is pending owner execution.
+- A root `npm test` script was added. It now runs the four root Node test files; bridge test additions increase the combined suite to **23 test cases**. The latest local suite/build result is pending owner execution.
 
 ### Latest implementation additions
 
@@ -309,3 +309,12 @@ npm run build
 
 Then paste the currently running API's exact `ADMIN_TOKEN` into the dashboard and click CONNECT. Do not repeat the webhook payload test unless the inbox has been reset or a distinct test payload is required. Bridge EA compilation/terminal testing is a separate owner-side milestone and must wait for a proper HTTPS bridge endpoint and enrollment setup.
 
+### Repository audit follow-up — 2026-12-16
+
+A source audit found that the HTTP integration test was using `Authorization: Bearer` for the local webhook, while the retained real TradingView POC uses a secret in the URL path. TradingView's alert form supplies a webhook URL and message body rather than a custom header field. The app now supports `POST /v1/webhooks/tradingview/{WEBHOOK_TOKEN}` without an Authorization header; the prior bearer-header route remains available for local callers. The HTTP integration test now exercises URL-token acceptance and exact replay.
+
+Added `npm run setup:local`, which creates a repository-root `.env` only when absent, generates separate random webhook/admin secrets, sets loopback API defaults, and creates the file with owner-only permissions. It never prints secret values or overwrites an existing file. `server/start.mjs` already loads this file automatically. The README and local smoke-test handout now give a single consistent reboot flow and a clipboard command for the dashboard admin token.
+
+Added SQLite database/WAL/SHM patterns to `.gitignore` because these local files contain signal/audit data and must remain untracked. The new local smoke-test flow reuses the existing database and does not repeat the webhook test unnecessarily. Source changes are committed but have not yet been executed on the owner's Mac; local `npm test` and `npm run build` remain required.
+
+Deployment boundary: TradingView only accepts public webhook URLs on ports 80/443 and localhost is not a usable production target. The local curl route verifies the URL-token contract only; a public HTTPS deployment and actual TradingView delivery to this application remain untested.
