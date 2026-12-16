@@ -350,3 +350,13 @@ Webhook normalization now preserves explicit orderType (market default for exist
 ### Execution truth
 
 The selected implementation provider is the self-hosted MT5 bridge. Its current allowlist remains read_snapshot; no order-placement function exists in the EA or bridge. The main API, dashboard and local bridge are not yet deployed to public HTTPS. MetaApi POC-1 remains historical OPEN evidence and is not to be represented as proof of self-hosted execution.
+
+### Signal contract implementation checkpoint — 2026-12-16
+
+- Alert normalization now preserves explicit market/limit/stop order type. Missing orderType defaults to market for backward compatibility; limit/stop require an entry.
+- For any payload with an entry, BUY stop-loss must be below entry and take-profit above; SELL uses the inverse. Live market-relative eligibility is still a later broker-quote/risk check.
+- Dashboard signal feed now displays order type. Existing records without the new field display MARKET by compatibility fallback.
+- Added four webhook inbox tests covering pending type normalization, required pending entry, SL/TP direction and unsupported order type.
+- Root suite now contains 27 tests across bridge (12), inbox (9), HTTP app (3) and startup config (3). Owner-side execution and frontend build have not yet been run for these latest changes.
+- The owner-selected self-hosted route is now stated as active in the implementation roadmap and signal contract. The main architecture document explicitly labels the prior MetaApi-first recommendation/gate as historical for the self-hosted path.
+- This remains a recording/normalization stage only: the bridge still accepts only read_snapshot and cannot place a market or pending order.
