@@ -318,3 +318,35 @@ Added `npm run setup:local`, which creates a repository-root `.env` only when ab
 Added SQLite database/WAL/SHM patterns to `.gitignore` because these local files contain signal/audit data and must remain untracked. The new local smoke-test flow reuses the existing database and does not repeat the webhook test unnecessarily. Source changes are committed but have not yet been executed on the owner's Mac; local `npm test` and `npm run build` remain required.
 
 Deployment boundary: TradingView only accepts public webhook URLs on ports 80/443 and localhost is not a usable production target. The local curl route verifies the URL-token contract only; a public HTTPS deployment and actual TradingView delivery to this application remain untested.
+
+---
+
+## Product direction and next execution implementation — 2026-12-16
+
+The current screen is a working **read-only monitoring dashboard**, not a live TradingView or MT5 account console. The EURUSD row was created by the owner's local curl webhook test. It is evidence that the local API persisted and displayed a synthetic payload; it is not a real TradingView delivery, linked broker account or executed order. The two audit events are the first receipt and byte-identical duplicate replay.
+
+### Owner's active product workflow
+
+TradingView alert (setup armed) → public HTTPS webhook → canonical TradeInstruction → account/symbol routing → per-account risk and margin checks → durable MT5 bridge command → self-hosted MT5 EA → broker pending/market order → broker readback/reconciliation → dashboard.
+
+TradingView is not connected through username/password or OAuth. The user creates an alert in TradingView and configures this product's webhook URL and JSON message. TradingView's alert runs server-side; the user's chart/device does not need to stay open. For an order to be staged as a broker pending order before price reaches entry, the alert must fire when the setup is armed, and the payload must say orderType limit or stop with entry, SL and TP. An alert triggered only at the entry touch is too late to pre-place the pending order.
+
+### Current risk policy to preserve
+
+Per the ratified project specification, risk is configured **per MT account as a percentage**, with either a locked reference-balance basis or current-balance basis. The locked mode gives a fixed derived monetary amount until reset (e.g. 1% × $5,000 = $50). The current specification does not accept a free-form fixed-dollar override per trade/alert. Max lots, max open positions and daily loss limit are separate guardrails. Do not silently change this policy in code.
+
+### Required implementation batches
+
+1. **Signal contract and setup payloads:** include explicit market/limit/stop type, require entry for pending instructions, validate SL/TP direction, generate copy-ready TradingView alert templates and surface order type in the feed. No execution in this batch.
+2. **MT5 account connection and visibility:** add account enrollment UX backed by the bridge, one-time terminal-token handoff to the EA, terminal heartbeat/snapshot status and live account summary. Enrollment alone must display as pending/disconnected until an authenticated terminal snapshot is observed. Requires a reachable HTTPS bridge host for the EA.
+3. **Risk and symbol settings:** persist per-account risk percent/basis, locked reference balance, hard caps, daily loss limit, enabled flag and TradingView-to-broker symbol maps. Add a pure, unit-tested sizing preview using broker-authoritative symbol specs and fresh quotes. No send if any input is missing/stale/contradictory.
+4. **Guarded demo execution:** add durable account-bound commands and idempotency/fence state, then enable only the order types covered by the reviewed v1 contract. Start with minimum broker-valid demo volume; pending orders must carry broker-side SL/TP at placement. Verify accepted pending entry/volume and broker-stored SL/TP, then reconcile trigger/fill/partial/cancel/close history. Ambiguous outcomes become UNKNOWN and never auto-resend.
+5. **End-to-end and resilience verification:** real TradingView alert delivery to public HTTPS; one linked demo MT5 account; market and BUY/SELL pending-order cases, risk boundaries, insufficient margin, disabled account/kill switch, duplicate alerts/commands, restarts/disconnections, partial-fill/cancel race, SL/TP readback, UNKNOWN fences and recovery. No live/prop trading until a separate production review.
+
+### This code batch
+
+Webhook normalization now preserves explicit orderType (market default for existing payloads, plus limit and stop), requires an entry for pending instructions and rejects incorrectly positioned SL/TP relative to a supplied entry. The read-only signal table displays order type. Unit/integration coverage is extended. This still only records instructions: no MT5 order command has been added.
+
+### Execution truth
+
+The selected implementation provider is the self-hosted MT5 bridge. Its current allowlist remains read_snapshot; no order-placement function exists in the EA or bridge. The main API, dashboard and local bridge are not yet deployed to public HTTPS. MetaApi POC-1 remains historical OPEN evidence and is not to be represented as proof of self-hosted execution.
