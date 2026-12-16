@@ -31,10 +31,12 @@ test('webhook route stores signal, dedupes replay, and admin can list it', async
   const { request } = await fixture(t);
   const body = { v: 1, action: 'buy', symbol: 'BTCUSDT', entry: '100', sl: '90', tp: '120' };
   assert.equal((await request('/v1/webhooks/tradingview', { method: 'POST', body })).status, 401);
-  const accepted = await request('/v1/webhooks/tradingview', { method: 'POST', token: WEBHOOK, body });
+  assert.equal((await request('/v1/webhooks/tradingview/not-a-valid-token', { method: 'POST', body })).status, 401);
+  const tradingViewUrl = `/v1/webhooks/tradingview/${WEBHOOK}`;
+  const accepted = await request(tradingViewUrl, { method: 'POST', body });
   assert.equal(accepted.status, 202);
   const acceptedBody = await accepted.json();
-  assert.equal((await request('/v1/webhooks/tradingview', { method: 'POST', token: WEBHOOK, body })).status, 200);
+  assert.equal((await request(tradingViewUrl, { method: 'POST', body })).status, 200);
   assert.equal((await request('/v1/signals')).status, 401);
   const listing = await request('/v1/signals', { token: ADMIN });
   assert.equal(listing.status, 200);
