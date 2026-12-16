@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createBridge } from './server.mjs';
+import { createBridge, readBridgeRuntimeConfig } from './server.mjs';
 
 const ADMIN = 'test-enrollment-secret-that-is-long-enough-0001';
 const identity = { terminalId: 'terminal_test01', login: '1234567', server: 'Broker-Demo', platform: 'mt5' };
@@ -230,4 +230,19 @@ test('expired delivered commands transition to expired and reject late acknowled
   const lateAck = await request(lateAckPath, { method: 'POST', token: terminalToken,
     body: { success: false, reportedAt: new Date(clock).toISOString(), errorCode: 'late_response' } });
   assert.equal(lateAck.status, 409);
+});
+
+test('bridge runtime config uses a separate loopback port from the main API', () => {
+  const config = readBridgeRuntimeConfig({ BRIDGE_ENROLLMENT_TOKEN: ADMIN });
+  assert.equal(config.host, '127.0.0.1');
+  assert.equal(config.port, 8788);
+  assert.equal(config.dbPath, './bridge.sqlite');
+});
+
+test('bridge runtime config validates its own env names and bounds', () => {
+  assert.throws(() => readBridgeRuntimeConfig({}), /BRIDGE_ENROLLMENT_TOKEN/);
+  assert.throws(() => readBridgeRuntimeConfig({ BRIDGE_ENROLLMENT_TOKEN: ADMIN, BRIDGE_PORT: '0' }), /BRIDGE_PORT/);
+  assert.throws(() => readBridgeRuntimeConfig({ BRIDGE_ENROLLMENT_TOKEN: ADMIN, BRIDGE_PORT: '65536' }), /BRIDGE_PORT/);
+  assert.throws(() => readBridgeRuntimeConfig({ BRIDGE_ENROLLMENT_TOKEN: ADMIN, BRIDGE_HOST: '' }), /BRIDGE_HOST/);
+  assert.throws(() => readBridgeRuntimeConfig({ BRIDGE_ENROLLMENT_TOKEN: ADMIN, BRIDGE_DB_PATH: '' }), /BRIDGE_DB_PATH/);
 });
