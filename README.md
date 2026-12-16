@@ -19,7 +19,9 @@ Install dashboard dependencies from repo root:
 npm install
 ```
 
-Set `WEBHOOK_TOKEN` and `ADMIN_TOKEN` privately in your shell. Each must be at least 32 characters and should be distinct. Then start the API in terminal one:
+Set `WEBHOOK_TOKEN` and `ADMIN_TOKEN` privately in the **same shell** used to start the API. Each must be at least 32 characters and they must be distinct. For a local test, generate a webhook token with `export WEBHOOK_TOKEN="$(openssl rand -hex 32)"`; keep it available to the shell that runs the API. The [local webhook test handout](docs/LOCAL-WEBHOOK-TEST.md) explains how to copy it safely to a second Terminal for testing.
+
+Start the API in terminal one:
 
 ```bash
 node server/start.mjs
