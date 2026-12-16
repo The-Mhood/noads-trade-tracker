@@ -19,13 +19,19 @@ Install dashboard dependencies from repo root:
 npm install
 ```
 
-Set `WEBHOOK_TOKEN` and `ADMIN_TOKEN` privately in the **same shell** used to start the API. Each must be at least 32 characters and they must be distinct. For a local test, generate a webhook token with `export WEBHOOK_TOKEN="$(openssl rand -hex 32)"`; keep it available to the shell that runs the API. The [local webhook test handout](docs/LOCAL-WEBHOOK-TEST.md) explains how to copy it safely to a second Terminal for testing.
+The API loads the repository-root `.env` file automatically at startup (it is already ignored by Git). Shell-exported values take precedence over values in that file. Copy the example template and fill in distinct random secrets, each at least 32 characters:
 
-Start the API in terminal one:
+```bash
+cp server/.env.example .env
+```
+
+Keep `.env` private and never commit it. Start the API in terminal one:
 
 ```bash
 node server/start.mjs
 ```
+
+For safe credential setup, admin-token synchronization, and webhook replay verification, follow the [local webhook test handout](docs/LOCAL-WEBHOOK-TEST.md).
 
 Start the Vite dashboard in terminal two:
 
