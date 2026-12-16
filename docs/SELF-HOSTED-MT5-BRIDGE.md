@@ -63,3 +63,22 @@ The EA initiates outbound requests; no inbound port is opened on the VPS. Each t
 ## What this does not claim
 
 This document does not assert the EA is compiled, the bridge is deployed, a broker is connected, orders are tested, or 24/7 uptime is achieved. Those are evidenced milestones, not assumptions.
+
+## TradingView-to-terminal behavior (implementation contract)
+
+There is no TradingView username/password or OAuth account connection in this v1 design. The user creates an alert in TradingView and supplies this product's generated public HTTPS webhook URL and a JSON alert message. TradingView sends an HTTP POST with the alert message as its body. The alert runs on TradingView's servers, so the chart page/device does not need to stay open. The service does not read TradingView's private charts or arbitrary manually drawn objects.
+
+For an entry that should become a broker-side pending order immediately, the alert must fire when the setup is **armed/created**, before price reaches the entry. The body must carry an explicit pending order type (limit or stop), entry, mandatory stop-loss and optional take-profit. The backend validates and sizes it, then the MT5 EA will eventually submit the pending order; MT5/broker holds it until the price trigger. An alert that fires only when price has already crossed entry is too late to pre-place that pending order.
+
+For current v1 risk policy, each connected account has a risk percentage and either a locked reference-balance or current-balance basis. A locked reference balance makes the derived monetary risk stable until the owner resets it (for example, 1% × $5,000 = $50). The currently ratified specification does not allow an arbitrary fixed-dollar risk override on each alert. Daily loss limit and max-lots are separate safety caps.
+
+The intended real workflow is:
+
+1. User enrolls an existing MT5 terminal/account through the app. Broker credentials remain inside the MetaTrader terminal; the platform stores a terminal identity and issued bridge token, not the broker password.
+2. A read-only EA heartbeat/snapshot verifies account login, broker server, balance/equity, quote, orders and positions. The UI must show disconnected until this data is actually observed.
+3. User configures per-account risk percentage/basis, max lot/open-position/daily-loss limits and TradingView-to-broker symbol mappings.
+4. A TradingView alert sends the canonical instruction. Each enabled connected account is independently mapped, risk-sized and margin-checked.
+5. For a pending instruction, the backend enqueues an account/terminal-bound order command. EA polls, submits to MT5, and reports the broker result. The platform verifies broker-stored entry, volume, SL/TP and resulting fill/position state before showing a confirmed outcome.
+6. A timeout, lost acknowledgement, partial fill, uncertain cancel or inconsistent readback becomes UNKNOWN/blocked and is reconciled. It is never blindly resubmitted.
+
+The current bridge implements only enrollment/heartbeat/snapshot foundation and the read_snapshot command. Steps 3–6 are not yet implemented. Do not label an account connected based only on an enrollment record or a successful local webhook.
