@@ -2,19 +2,30 @@
 
 This test verifies the local TradingView alert intake, duplicate handling, and dashboard visibility. It does **not** place trades; execution remains disabled.
 
-## 1. Start the API
+## 1. Configure and start the API
 
-Start the backend in its own terminal using the existing configured `WEBHOOK_TOKEN` and `ADMIN_TOKEN` values:
+Open Terminal 1 at the repository root. The API needs both secrets in the **same shell that starts the process**. Your dashboard admin token may already be set, but the webhook token must also be set. Generate a fresh random webhook token and copy it to the macOS clipboard without printing the secret:
+
+```zsh
+export WEBHOOK_TOKEN="$(openssl rand -hex 32)"
+printf '%s' "$WEBHOOK_TOKEN" | pbcopy
+printf 'Webhook token is set (%s characters) and copied.\\n' "${#WEBHOOK_TOKEN}"
+printf 'Admin token length: %s\\n' "${#ADMIN_TOKEN}"
+```
+
+Confirm the admin-token length is at least 32. If it is zero or shorter than 32, configure a separate admin token before starting the API. Do not make the two tokens identical.
+
+Now start the API in that same Terminal 1:
 
 ```bash
 node server/start.mjs
 ```
 
-Keep that terminal running. The API listens on `http://127.0.0.1:8787` by default.
+Keep that terminal running. The API listens on `http://127.0.0.1:8787` by default. If it reports that port 8787 is already in use, stop the existing API process in its original terminal before starting this one; do not start a second instance.
 
 ## 2. Send a valid test alert
 
-In a second terminal, enter the **same `WEBHOOK_TOKEN` configured in the API process**. This is **not** the `ADMIN_TOKEN` you enter in the dashboard; the two secrets serve different endpoints and should be distinct. The input is hidden as you type. If the request returns `401`, the entered value does not match the `WEBHOOK_TOKEN` used by the currently running API process:
+In Terminal 2, paste the copied token into the hidden prompt below. This must be the **same `WEBHOOK_TOKEN` that was generated in Terminal 1**. It is **not** the `ADMIN_TOKEN` entered in the dashboard.
 
 ```bash
 read -s "WEBHOOK_TOKEN?Enter the configured WEBHOOK_TOKEN: "
@@ -39,7 +50,7 @@ When finished, clear the shell variable:
 unset WEBHOOK_TOKEN
 ```
 
-**Do not** type the literal text `YOUR_WEBHOOK_TOKEN`; it is only a placeholder and will correctly produce HTTP `401 Unauthorized`. A correct-looking payload cannot compensate for a wrong token. The API intentionally returns the same generic unauthorized response rather than revealing which secret was expected.
+**Do not** type the literal text `YOUR_WEBHOOK_TOKEN`; it is only a placeholder and will correctly produce HTTP `401 Unauthorized`. A correct-looking payload cannot compensate for a wrong token. If you see `401`, verify that the hidden prompt received the clipboard value generated in Terminal 1 and that the API was started in that same Terminal 1 after setting `WEBHOOK_TOKEN`. The API intentionally returns a generic unauthorized response rather than revealing which secret was expected.
 
 ## 4. Confirm in the dashboard
 
