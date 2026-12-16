@@ -7,16 +7,20 @@ This test verifies the local TradingView alert intake, duplicate handling, and d
 The backend now loads the repository-root `.env` automatically. It is ignored by Git. In Terminal 1, from the repository root, first stop the currently running API with `Ctrl+C`. Then preserve the exact secrets already used for the successful webhook test by writing the values from that same shell to the private file:
 
 ```zsh
-umask 077
-cat > .env <<EOF
+if [ -z "${WEBHOOK_TOKEN:-}" ] || [ -z "${ADMIN_TOKEN:-}" ]; then
+  echo "ERROR: both token variables must be present in this API Terminal. Do not overwrite .env."
+else
+  umask 077
+  cat > .env <<EOF
 WEBHOOK_TOKEN=${WEBHOOK_TOKEN}
 ADMIN_TOKEN=${ADMIN_TOKEN}
 HOST=127.0.0.1
 PORT=8787
 APP_DB_PATH=./app.sqlite
 EOF
-printf '%s' "$ADMIN_TOKEN" | pbcopy
-printf 'Saved local credentials. Admin token copied for the dashboard.\\n'
+  printf '%s' "$ADMIN_TOKEN" | pbcopy
+  printf 'Saved local credentials. Admin token copied for the dashboard.\n'
+fi
 ```
 
 This preserves the webhook secret that just passed the `202`/duplicate test. The copied clipboard value is the API's matching admin token. Do not print either secret or commit `.env`.
