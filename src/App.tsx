@@ -3,7 +3,7 @@ import './styles.css';
 
 type Signal = {
   id: string; fingerprint: string; source: string; receivedAt: string;
-  instruction: { direction: string; symbol: string; entry?: number; stopLoss: number; takeProfit?: number } | null;
+  instruction: { direction: 'buy' | 'sell'; orderType?: 'market' | 'limit' | 'stop'; symbol: string; entry?: number; stopLoss: number; takeProfit?: number } | null;
   status: 'received' | 'rejected'; rejectReason: string | null;
 };
 type Summary = {
@@ -142,9 +142,9 @@ export default function App() {
           <div className="panelHeading mainPanelHeading"><div><span>INBOUND SIGNAL FEED</span><p>Latest webhook payloads / maximum 50 records</p></div><div className="filterGroup">
             {(['all', 'received', 'rejected'] as const).map(value => <button key={value} className={filter === value ? 'filter activeFilter' : 'filter'} onClick={() => setFilter(value)}>{value.toUpperCase()}</button>)}
           </div></div>
-          <div className="tableWrap"><table><thead><tr><th>TIME</th><th>SYMBOL / SIDE</th><th>ENTRY</th><th>STOP LOSS</th><th>TAKE PROFIT</th><th>STATE</th></tr></thead>
-            <tbody>{filteredSignals.map(signal => <tr key={signal.id}><td className="timeCell">{fmtTime(signal.receivedAt)}</td><td><strong>{signal.instruction?.symbol ?? '—'}</strong><span className={signal.instruction?.direction === 'buy' ? 'side buy' : 'side sell'}>{signal.instruction?.direction?.toUpperCase() ?? 'INVALID'}</span></td><td>{signal.instruction?.entry ?? '—'}</td><td>{signal.instruction?.stopLoss ?? '—'}</td><td>{signal.instruction?.takeProfit ?? '—'}</td><td><span className={signal.status === 'received' ? 'state received' : 'state rejected'}>{signal.status.toUpperCase()}</span>{signal.rejectReason && <small className="reason">{signal.rejectReason}</small>}</td></tr>)}
-              {!filteredSignals.length && <tr><td colSpan={6} className="emptyState">{summary ? 'No signals match this filter.' : 'Connect to your local API to load signal records.'}</td></tr>}
+          <div className="tableWrap"><table><thead><tr><th>TIME</th><th>SYMBOL / SIDE</th><th>ORDER TYPE</th><th>ENTRY</th><th>STOP LOSS</th><th>TAKE PROFIT</th><th>STATE</th></tr></thead>
+            <tbody>{filteredSignals.map(signal => <tr key={signal.id}><td className="timeCell">{fmtTime(signal.receivedAt)}</td><td><strong>{signal.instruction?.symbol ?? '—'}</strong><span className={signal.instruction?.direction === 'buy' ? 'side buy' : 'side sell'}>{signal.instruction?.direction?.toUpperCase() ?? 'INVALID'}</span></td><td><span className="orderType">{(signal.instruction?.orderType ?? 'market').toUpperCase()}</span></td><td>{signal.instruction?.entry ?? '—'}</td><td>{signal.instruction?.stopLoss ?? '—'}</td><td>{signal.instruction?.takeProfit ?? '—'}</td><td><span className={signal.status === 'received' ? 'state received' : 'state rejected'}>{signal.status.toUpperCase()}</span>{signal.rejectReason && <small className="reason">{signal.rejectReason}</small>}</td></tr>)}
+              {!filteredSignals.length && <tr><td colSpan={7} className="emptyState">{summary ? 'No signals match this filter.' : 'Connect to your local API to load signal records.'}</td></tr>}
             </tbody></table></div>
           <div className="panelFoot">EXECUTION IS DISABLED <span>·</span> DISPLAYING READ-ONLY INBOX RECORDS</div>
         </section>
