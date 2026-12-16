@@ -20,10 +20,16 @@ Install dashboard dependencies from repo root:
 npm install
 ```
 
-The API loads the repository-root `.env` file automatically at startup (it is already ignored by Git). Shell-exported values take precedence over values in that file. Copy the example template and fill in distinct random secrets, each at least 32 characters:
+Create persistent local-only credentials once (this never overwrites an existing `.env`):
 
 ```bash
-cp server/.env.example .env
+npm run setup:local
+```
+
+The command creates a git-ignored `.env` with distinct random 64-character webhook/admin tokens, local loopback defaults and owner-only file permissions. The API loads this file automatically. Shell-exported values take precedence. Copy the dashboard admin token to the clipboard without printing it:
+
+```bash
+sed -n 's/^ADMIN_TOKEN=//p' .env | pbcopy
 ```
 
 Keep `.env` private and never commit it. Start the API in terminal one:
@@ -40,7 +46,7 @@ Start the Vite dashboard in terminal two:
 npm run dev
 ```
 
-Open the URL Vite prints (default `http://127.0.0.1:5173`) and enter the API's admin token in the connection panel. Token is held in page memory and is not persisted to browser storage.
+Open the URL Vite prints (default `http://127.0.0.1:5173`), paste the copied admin token into the connection panel, and click CONNECT. The token is held in page memory only and is not persisted to browser storage.
 
 ## Local validation
 
