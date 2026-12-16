@@ -1,5 +1,15 @@
-import { pathToFileURL } from 'node:url';
+import { existsSync } from 'node:fs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createApp } from './app.mjs';
+
+const DEFAULT_ENV_FILE = fileURLToPath(new URL('../.env', import.meta.url));
+
+/** Load the repository-root .env file without overriding values already exported by the shell. */
+export function loadLocalEnvFile(filePath = DEFAULT_ENV_FILE) {
+  if (!existsSync(filePath)) return false;
+  process.loadEnvFile(filePath);
+  return true;
+}
 
 export function readConfig(env = process.env) {
   const webhookToken = env.WEBHOOK_TOKEN;
@@ -38,8 +48,16 @@ export async function start(env = process.env) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  start().catch(error => {
-    process.stderr.write(`API startup failed: ${error.message}\n`);
+  try {
+    loadLocalEnvFile();
+  } catch (error) {
+    process.stderr.write(`API environment loading failed: ${error.message}\n`);
     process.exitCode = 1;
-  });
+  }
+  if (!process.exitCode) {
+    start().catch(error => {
+      process.stderr.write(`API startup failed: ${error.message}\n`);
+      process.exitCode = 1;
+    });
+  }
 }
