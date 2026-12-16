@@ -341,13 +341,31 @@ export function createBridge({ dbPath = process.env.BRIDGE_DB_PATH ?? './bridge.
   return { server, db, close };
 }
 
+export function readBridgeRuntimeConfig(env = process.env) {
+  const enrollmentToken = env.BRIDGE_ENROLLMENT_TOKEN;
+  if (typeof enrollmentToken !== 'string' || enrollmentToken.length < 32) {
+    throw new Error('BRIDGE_ENROLLMENT_TOKEN must be at least 32 characters');
+  }
+  const port = env.BRIDGE_PORT === undefined ? 8788 : Number(env.BRIDGE_PORT);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error('BRIDGE_PORT must be an integer from 1 to 65535');
+  }
+  const host = env.BRIDGE_HOST === undefined ? '127.0.0.1' : env.BRIDGE_HOST;
+  if (typeof host !== 'string' || host.length === 0 || host.length > 255) {
+    throw new Error('BRIDGE_HOST must be a non-empty hostname');
+  }
+  const dbPath = env.BRIDGE_DB_PATH === undefined ? './bridge.sqlite' : env.BRIDGE_DB_PATH;
+  if (typeof dbPath !== 'string' || dbPath.length === 0) {
+    throw new Error('BRIDGE_DB_PATH must be a non-empty path');
+  }
+  return { enrollmentToken, port, host, dbPath };
+}
+
 if (import.meta.url === new URL(process.argv[1] ?? '', 'file://').href) {
-  const enrollmentToken = process.env.BRIDGE_ENROLLMENT_TOKEN;
-  const port = Number(process.env.PORT ?? 8787);
-  const host = process.env.HOST ?? '127.0.0.1';
-  const bridge = createBridge({ enrollmentToken });
-  bridge.server.listen(port, host, () => {
-    process.stdout.write(`MT5 bridge v${VERSION} listening on ${host}:${port}\n`);
+  const config = readBridgeRuntimeConfig();
+  const bridge = createBridge(config);
+  bridge.server.listen(config.port, config.host, () => {
+    process.stdout.write(`MT5 bridge v${VERSION} listening on ${config.host}:${config.port}\n`);
   });
   const shutdown = () => bridge.close();
   process.on('SIGINT', shutdown);
