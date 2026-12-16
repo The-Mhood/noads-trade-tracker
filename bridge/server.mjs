@@ -270,7 +270,7 @@ export function createBridge({ dbPath = process.env.BRIDGE_DB_PATH ?? './bridge.
           return json(res, 400, { error: 'invalid_poll_timestamp' });
         }
         const current = new Date(now()).toISOString();
-        db.prepare('UPDATE commands SET status=\'expired\' WHERE terminal_id=? AND status=\'queued\' AND expires_at<=?').run(terminalId, current);
+        db.prepare('UPDATE commands SET status=\'expired\' WHERE terminal_id=? AND status IN (\'queued\',\'delivered\') AND expires_at<=?').run(terminalId, current);
         const cmd = statements.nextCommand.get(terminalId, current);
         if (!cmd) return json(res, 200, { command: null, serverTime: current, pollAfterMs: 5000 });
         const changed = statements.markDelivered.run(current, cmd.command_id);
