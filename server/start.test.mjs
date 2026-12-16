@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readConfig } from './start.mjs';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { loadLocalEnvFile, readConfig } from './start.mjs';
 
 const base = { WEBHOOK_TOKEN: 'webhook-secret-that-is-32-characters-minimum', ADMIN_TOKEN: 'admin-secret-that-is-32-characters-minimum' };
 test('runtime config applies local-safe defaults and reads database path', () => {
@@ -13,4 +17,30 @@ test('runtime config fails closed for missing secrets and invalid port', () => {
   assert.throws(() => readConfig({ ...base, PORT: '0' }), /PORT/);
   assert.throws(() => readConfig({ ...base, PORT: '65536' }), /PORT/);
   assert.throws(() => readConfig({ ...base, APP_DB_PATH: '' }), /APP_DB_PATH/);
+});
+
+
+test('local env file loads missing variables but preserves shell overrides', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'noads-env-test-'));
+  const filePath = join(dir, '.env');
+  const suffix = randomUUID().replaceAll('-', '').toUpperCase();
+  const fileKey = `NOADS_ENV_FILE_VALUE_${suffix}`;
+  const overrideKey = `NOADS_ENV_FILE_OVERRIDE_${suffix}`;
+  const originalFileValue = process.env[fileKey];
+  const originalOverrideValue = process.env[overrideKey];
+  t.after(async () => {
+    if (originalFileValue === undefined) delete process.env[fileKey];
+    else process.env[fileKey] = originalFileValue;
+    if (originalOverrideValue === undefined) delete process.env[overrideKey];
+    else process.env[overrideKey] = originalOverrideValue;
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  delete process.env[fileKey];
+  process.env[overrideKey] = 'shell-value';
+  await writeFile(filePath, `${fileKey}=loaded-from-file\\n${overrideKey}=file-value\\n`);
+  assert.equal(loadLocalEnvFile(filePath), true);
+  assert.equal(process.env[fileKey], 'loaded-from-file');
+  assert.equal(process.env[overrideKey], 'shell-value');
+  assert.equal(loadLocalEnvFile(join(dir, 'missing.env')), false);
 });
