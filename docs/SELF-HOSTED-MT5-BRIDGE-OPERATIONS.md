@@ -57,7 +57,7 @@ Alert or investigate on:
 - Terminal heartbeat older than the chosen freshness threshold.
 - Enrolled account login/server/platform mismatch.
 - Snapshot ingestion errors, invalid payloads, duplicate IDs or clock-skew rejection.
-- Command queue age, delivered-but-unacknowledged commands, and expired commands.
+- Command queue age, delivered-but-unacknowledged commands, and expired commands. A terminal poll reaps its expired queued **and delivered** commands; an acknowledgement arriving after expiry is rejected with `409`. If a terminal is offline, its expired delivered row remains visible until the terminal reconnects and polls; this is poll-driven cleanup, not a background scheduler.
 - Disk capacity, SQLite errors, backup age and restore test failure.
 - EA version drift or MT5 terminal disconnected / Algo Trading disabled state.
 
@@ -95,3 +95,9 @@ A process restart or heartbeat alone is not evidence that the account state is s
 ## 9. Readiness status
 
 The checklist is a design/runbook draft. TLS deployment, service supervision, monitoring, backups/restore drills, Windows watchdog, MetaEditor compilation and terminal validation have not been performed or evidenced in this session.
+
+## 2026-12-16 command-expiry hardening
+
+The poll endpoint now transitions both `queued` and `delivered` commands to `expired` when their deadline has passed. A delayed terminal acknowledgement is rejected rather than reviving an expired command. Cleanup is currently triggered by that terminal's next authenticated poll; this change does **not** add a background expiry worker, so an offline terminal's expired row remains until it polls again.
+
+A regression test uses an injected clock to deliver a read-only snapshot command, advance beyond its expiry, poll again, verify the persisted `expired` state, and verify that a late acknowledgement receives `409`. The source is committed; local test execution is still required on the owner's machine.
