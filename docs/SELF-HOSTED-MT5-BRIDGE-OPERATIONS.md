@@ -19,7 +19,7 @@ Before exposing the API remotely, an operator must confirm:
 - A durable, access-restricted path is configured for `BRIDGE_DB_PATH`.
 - `BRIDGE_ENROLLMENT_TOKEN` is generated using a cryptographically secure random source and injected through the host's secret mechanism, not shell history, repository files, or source.
 - A TLS reverse proxy terminates HTTPS; the bridge itself remains bound to loopback.
-- Firewall permits only the required HTTPS ingress to the proxy; bridge port 8787 is not publicly exposed.
+- Firewall permits only the required HTTPS ingress to the proxy; bridge port 8788 is not publicly exposed.
 - TLS certificate renewal, service restart, host updates, time synchronization, disk capacity, log retention and monitoring are configured.
 - Backup and restore procedure is tested before enrollment of any terminal.
 
@@ -30,6 +30,8 @@ Run from the repository root using the service manager's secret/environment inje
 ```sh
 export BRIDGE_ENROLLMENT_TOKEN="$(openssl rand -hex 32)"
 export BRIDGE_DB_PATH="$PWD/bridge.sqlite"
+export BRIDGE_HOST=127.0.0.1
+export BRIDGE_PORT=8788
 node bridge/server.mjs
 ```
 
@@ -95,6 +97,10 @@ A process restart or heartbeat alone is not evidence that the account state is s
 ## 9. Readiness status
 
 The checklist is a design/runbook draft. TLS deployment, service supervision, monitoring, backups/restore drills, Windows watchdog, MetaEditor compilation and terminal validation have not been performed or evidenced in this session.
+
+## 2026-12-16 local port separation
+
+The main webhook/dashboard API defaults to loopback port `8787`. The independent self-hosted MT5 bridge now defaults to loopback port `8788` and uses only `BRIDGE_HOST`, `BRIDGE_PORT` and `BRIDGE_DB_PATH`; it no longer shares the generic `HOST`/`PORT` variables. This allows both services to run locally without competing for the same listener.
 
 ## 2026-12-16 command-expiry hardening
 
