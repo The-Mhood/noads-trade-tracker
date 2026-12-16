@@ -9,6 +9,7 @@ NoAds Trade Tracker is a personal TradingView alert intake and MT terminal integ
 - Dashboard reads authenticated signal summary, inbox list/detail APIs, and audit feed.
 - Vite local proxy maps `/api/*` to `http://127.0.0.1:8787/*`.
 - Self-hosted MT5 bridge remains a separate read-only terminal heartbeat/account snapshot adapter.
+- Main webhook/dashboard API defaults to `127.0.0.1:8787`; the independent self-hosted MT5 bridge defaults to `127.0.0.1:8788` (`BRIDGE_HOST` / `BRIDGE_PORT`).
 - Trading execution, risk sizing, account connection UI, and order mutation are not currently wired into this dashboard.
 
 ## Local setup
