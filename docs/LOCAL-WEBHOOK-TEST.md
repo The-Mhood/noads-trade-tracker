@@ -49,11 +49,17 @@ To test this route locally, open a third Terminal and run:
 WEBHOOK_TOKEN="$(sed -n 's/^WEBHOOK_TOKEN=//p' .env)"
 curl -i -X POST "http://127.0.0.1:8787/v1/webhooks/tradingview/${WEBHOOK_TOKEN}" \
   -H "Content-Type: application/json" \
-  -d '{"v":1,"action":"buy","symbol":"EURUSD","entry":"1.1000","sl":"1.0950","tp":"1.1100"}'
+  -d '{"v":1,"action":"buy","orderType":"market","symbol":"EURUSD","entry":"1.1000","sl":"1.0950","tp":"1.1100"}'
 unset WEBHOOK_TOKEN
 ```
 
 Expected on the first send of that exact body: HTTP `202`, `status: received`. Sending the exact same request again returns HTTP `200`, `status: duplicate_ignored`.
+
+For a **pending BUY LIMIT** instruction, the alert body must identify the order type and entry explicitly:
+
+    {"v":1,"action":"buy","orderType":"limit","symbol":"EURUSD","entry":"1.1000","sl":"1.0950","tp":"1.1100"}
+
+A pending SELL LIMIT uses action "sell" with entry above the stop-loss and take-profit below entry. A pending BUY/SELL STOP uses orderType "stop". The parser defaults an omitted orderType to "market" for backward compatibility; it does not infer pending orders. These are normalized inbox instructions only—no broker order is sent yet.
 
 The previous bearer-header route remains supported for local callers. Do not paste the URL/token into chat or screenshots. Production use still requires a public HTTPS endpoint on port 443 and proxy/access-log redaction; localhost is not reachable by TradingView.
 
