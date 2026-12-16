@@ -38,7 +38,7 @@ test('local env file loads missing variables but preserves shell overrides', asy
 
   delete process.env[fileKey];
   process.env[overrideKey] = 'shell-value';
-  await writeFile(filePath, `${fileKey}=loaded-from-file\\n${overrideKey}=file-value\\n`);
+  await writeFile(filePath, `${fileKey}=loaded-from-file\n${overrideKey}=file-value\n`);
   assert.equal(loadLocalEnvFile(filePath), true);
   assert.equal(process.env[fileKey], 'loaded-from-file');
   assert.equal(process.env[overrideKey], 'shell-value');
