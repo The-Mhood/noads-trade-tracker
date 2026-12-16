@@ -2,26 +2,32 @@
 
 This test verifies the local TradingView alert intake, duplicate handling, and dashboard visibility. It does **not** place trades; execution remains disabled.
 
-## 1. Configure and start the API
+## 1. Configure persistent local credentials and start the API
 
-Open Terminal 1 at the repository root. The API needs both secrets in the **same shell that starts the process**. Your dashboard admin token may already be set, but the webhook token must also be set. Generate a fresh random webhook token and copy it to the macOS clipboard without printing the secret:
+The backend now loads the repository-root `.env` automatically. It is ignored by Git. In Terminal 1, from the repository root, first stop the currently running API with `Ctrl+C`. Then preserve the exact secrets already used for the successful webhook test by writing the values from that same shell to the private file:
 
 ```zsh
-export WEBHOOK_TOKEN="$(openssl rand -hex 32)"
-printf '%s' "$WEBHOOK_TOKEN" | pbcopy
-printf 'Webhook token is set (%s characters) and copied.\\n' "${#WEBHOOK_TOKEN}"
-printf 'Admin token length: %s\\n' "${#ADMIN_TOKEN}"
+umask 077
+cat > .env <<EOF
+WEBHOOK_TOKEN=${WEBHOOK_TOKEN}
+ADMIN_TOKEN=${ADMIN_TOKEN}
+HOST=127.0.0.1
+PORT=8787
+APP_DB_PATH=./app.sqlite
+EOF
+printf '%s' "$ADMIN_TOKEN" | pbcopy
+printf 'Saved local credentials. Admin token copied for the dashboard.\\n'
 ```
 
-Confirm the admin-token length is at least 32. If it is zero or shorter than 32, configure a separate admin token before starting the API. Do not make the two tokens identical.
+This preserves the webhook secret that just passed the `202`/duplicate test. The copied clipboard value is the API's matching admin token. Do not print either secret or commit `.env`.
 
-Now start the API in that same Terminal 1:
+Start the API again in Terminal 1:
 
 ```bash
 node server/start.mjs
 ```
 
-Keep that terminal running. The API listens on `http://127.0.0.1:8787` by default. If it reports that port 8787 is already in use, stop the existing API process in its original terminal before starting this one; do not start a second instance.
+Keep that terminal running. The API listens on `http://127.0.0.1:8787` by default. It reads the same `.env` file on every restart, so a separate Terminal no longer needs to recreate the secrets. If the save command reports that a token variable is empty, do not write the file; return to the shell where the successful API was started and repeat there.
 
 ## 2. Send a valid test alert
 
@@ -54,7 +60,7 @@ unset WEBHOOK_TOKEN
 
 ## 4. Confirm in the dashboard
 
-Open `http://127.0.0.1:5173`, enter the API's configured `ADMIN_TOKEN`, and click **CONNECT** or **REFRESH**.
+Open `http://127.0.0.1:5173`. In the ADMIN BEARER TOKEN field, select the old masked value, paste the admin token copied in Step 1, and click **CONNECT**. That token is for the dashboard only; it is distinct from the webhook token.
 
 Expected:
 - Inbox signals: `1`
