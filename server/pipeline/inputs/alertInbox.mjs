@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual, randomUUID } from 'node:crypto';
 
 const MAX_BYTES = 16 * 1024;
 const ACTIONS = new Set(['buy', 'sell']);
+const ORDER_TYPES = new Set(['market', 'limit', 'stop']);
 const digest = value => createHash('sha256').update(value, 'utf8').digest();
 
 function authorized(received, expected) {
@@ -41,7 +42,7 @@ export function initializeSignalInbox(db) {
   };
 }
 
-/** Durable webhook inbox only. Does not construct an executable instruction or dispatch trades. */
+/** Durable webhook inbox only. Normalizes a TradeInstruction candidate; never dispatches or places trades. */
 export function receiveTradingViewAlert({ db, webhookToken, authorization, rawBody, now = () => Date.now() }) {
   if (!webhookToken || webhookToken.length < 32) throw new Error('webhook token must be at least 32 characters');
   const bearer = typeof authorization === 'string' ? /^Bearer ([^\s]+)$/.exec(authorization)?.[1] : undefined;
@@ -64,13 +65,25 @@ export function receiveTradingViewAlert({ db, webhookToken, authorization, rawBo
     if (payload.v !== 1) throw new Error('unsupported_version');
     if (!ACTIONS.has(payload.action)) throw new Error('invalid_action');
     if (typeof payload.symbol !== 'string' || !/^[A-Za-z0-9._:/-]{1,64}$/.test(payload.symbol)) throw new Error('invalid_symbol');
-    normalized = {
-      direction: payload.action,
-      symbol: payload.symbol,
-      entry: numberField(payload.entry, 'entry'),
-      stopLoss: numberField(payload.sl ?? payload.stopLoss, 'stop_loss', true),
-      takeProfit: numberField(payload.tp ?? payload.takeProfit, 'take_profit'),
-    };
+    const orderType = payload.orderType ?? 'market';
+    if (!ORDER_TYPES.has(orderType)) throw new Error('invalid_order_type');
+    const entry = numberField(payload.entry, 'entry', orderType !== 'market');
+    const stopLoss = numberField(payload.sl ?? payload.stopLoss, 'stop_loss', true);
+    const takeProfit = numberField(payload.tp ?? payload.takeProfit, 'take_profit');
+
+    // When an entry is specified, validate protection direction before persisting.
+    // Live-market placement rules are checked later against a fresh broker quote.
+    if (entry !== undefined) {
+      if (payload.action === 'buy' && stopLoss >= entry) throw new Error('invalid_stop_loss_side');
+      if (payload.action === 'sell' && stopLoss <= entry) throw new Error('invalid_stop_loss_side');
+      if (takeProfit !== undefined && payload.action === 'buy' && takeProfit <= entry) {
+        throw new Error('invalid_take_profit_side');
+      }
+      if (takeProfit !== undefined && payload.action === 'sell' && takeProfit >= entry) {
+        throw new Error('invalid_take_profit_side');
+      }
+    }
+    normalized = { direction: payload.action, orderType, symbol: payload.symbol, entry, stopLoss, takeProfit };
   } catch (error) { rejectReason = error.message; }
 
   const id = randomUUID();
