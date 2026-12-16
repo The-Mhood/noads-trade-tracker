@@ -267,3 +267,45 @@ Follow-up source changes since sections 14–18:
 - Added root package scripts, TypeScript config, Vite config, and root README. Dependency set is limited to React/React DOM, Vite, plugin-react and TypeScript typings/compiler.
 
 **Owner checkpoint:** remote PR branch now contains the dashboard and read-model slice. GitHub Actions are unavailable and are not being treated as validation. This dashboard milestone requires owner-side local build and integration checks as documented in the milestone handout. It remains a read-only monitor; no execution controls are introduced.
+
+---
+
+## Latest owner checkpoint — 2026-12-16
+
+**Active implementation branch:** `arena/self-hosted-mt5-bridge`  
+**Latest scope:** TradingView webhook intake + read-only monitoring dashboard + read-only self-hosted MT5 terminal bridge.  
+**Execution capability:** not implemented; do not place live or demo orders through this branch.
+
+### Verified owner-side behavior
+
+- The owner reported a local webhook test on 2026-12-16: first request returned **HTTP 202** with `status: received` and `execution: disabled`; the byte-identical replay returned **HTTP 200** with `status: duplicate_ignored` and the same signal ID. This verifies the local webhook-token path and duplicate handling for that tested payload.
+- The dashboard screenshot still showed **Admin authentication failed**. This is separate from webhook authentication: the API accepts `WEBHOOK_TOKEN`, while dashboard reads require the matching `ADMIN_TOKEN`. The owner should copy the `ADMIN_TOKEN` from the same shell/environment used to start the currently running API and paste it into the dashboard. Do not rotate it unless it is genuinely unavailable.
+- The owner previously reported 18 passing / 1 failing tests; the failing audit-order assertion was fixed by ordering same-timestamp signal/audit rows by SQLite `rowid DESC`. That regression has not yet been rerun on the owner's Mac after the fix.
+- A root `npm test` script was added. It now runs the four root Node test files; bridge test additions increase the combined suite to **22 test cases**. The latest local suite/build result is pending owner execution.
+
+### Latest implementation additions
+
+- Connect button states: orange before connection, animated orange while an explicit Connect attempt is in progress, lemon-green after successful API authentication/data load; failed attempts return to orange. Refresh is lemon-green.
+- Signal and audit list ordering now has deterministic insertion-order tie-breaking for same timestamps.
+- Read-only bridge command expiry now expires queued and delivered commands after their deadline when the terminal next polls; late acknowledgements are rejected with HTTP 409. This is poll-driven cleanup, not a background scheduler.
+- Bridge runtime config is now isolated from the main API: main API defaults to loopback `8787`; MT5 bridge defaults to loopback `8788`, with `BRIDGE_HOST`, `BRIDGE_PORT`, `BRIDGE_DB_PATH` and a required `BRIDGE_ENROLLMENT_TOKEN`. This prevents both services competing for the same local port.
+
+### Current boundaries and blockers
+
+- `bridge/server.mjs` and `bridge/ea/NoAdsBridge.mq5` remain **read-only**. The only allowlisted terminal command is `read_snapshot`; no place/modify/cancel/close operation exists.
+- No public TLS endpoint/VPS deployment is configured. The EA requires HTTPS and an issued terminal token; therefore live terminal heartbeat/snapshot integration remains unverified.
+- MetaEditor compilation and connection to a real MT5 demo terminal have not been reported. Do not infer account linking from the successful webhook test.
+- The owner selected the **self-hosted MT5 bridge** as the preferred implementation direction in `docs/SELF-HOSTED-MT5-BRIDGE.md`. Historical MetaApi POC-1 remains separately OPEN and must not be relabeled PASS. Older architecture/handoff text still describes MetaApi POC-1 as a Phase 1 gate; reconcile that written gate against the later self-hosted decision before any order-execution work. The self-hosted branch can continue read-only bridge work without claiming MetaApi evidence.
+- The webhook → inbox → dashboard → audit chain has one successful owner-side webhook/replay test, but the dashboard admin-token path still needs its correct credential pasted and the complete updated automated suite/build rerun.
+
+### Next local verification
+
+After pulling the latest branch:
+
+```bash
+npm test
+npm run build
+```
+
+Then paste the currently running API's exact `ADMIN_TOKEN` into the dashboard and click CONNECT. Do not repeat the webhook payload test unless the inbox has been reset or a distinct test payload is required. Bridge EA compilation/terminal testing is a separate owner-side milestone and must wait for a proper HTTPS bridge endpoint and enrollment setup.
+
