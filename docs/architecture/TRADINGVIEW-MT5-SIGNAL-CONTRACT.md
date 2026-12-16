@@ -121,3 +121,15 @@ Record evidence per case; offline tests are not broker evidence. No live/prop ex
 ## 10. External behavior to recheck when implementing
 
 Re-verify official TradingView webhook setup/port/authentication/delivery behavior and MetaTrader WebRequest/trusted-URL requirements during deployment. This document is a design draft, not a claim that a deployment or provider behavior has been verified.
+
+## 11. Active self-hosted v1 decision and pending-order timing
+
+The owner's selected execution path is the **self-hosted MT5 bridge** described in the self-hosted bridge plan. MetaApi POC-1 remains a historical, separate OPEN result; it is not evidence for the self-hosted bridge and is not the implementation target for the current path.
+
+The v1 external TradingView integration is **alert/webhook based**, not a TradingView account login. TradingView sends a POST to the public HTTPS webhook URL with the alert message in the body. A user can create/manage that alert from any device; alert execution is server-side at TradingView. The app does not read or scrape TradingView charts/drawings.
+
+A pending BUY LIMIT / SELL LIMIT is placed on the broker as soon as the setup-armed alert reaches our backend and passes validation, risk, symbol and account gates. The broker holds the pending order until its entry condition is reached. Therefore, the alert must fire when the setup is armed—not only after price touches the entry. If it fires on the entry crossing, the opportunity to place the pending order ahead of the touch has already passed.
+
+Canonical v1 order types are market, limit, and stop. Omitted orderType remains backward-compatible as market; a non-market instruction requires an explicit entry. For any provided entry, SL and TP must be on the correct side for the direction. Broker-relative placement checks (e.g. whether a BUY LIMIT is below the live ask) require a fresh broker quote and are deliberately not inferred by the inbox parser.
+
+Risk follows the existing ratified account profile: fixed risk percentage with locked or current balance basis. A locked balance produces a stable monetary amount until reset. Arbitrary per-alert/per-trade fixed-dollar overrides remain excluded unless the owner explicitly changes that prior product decision.
