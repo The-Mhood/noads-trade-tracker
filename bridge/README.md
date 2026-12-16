@@ -15,10 +15,12 @@ Generate a local secret without printing it into project files:
 ```sh
 export BRIDGE_ENROLLMENT_TOKEN="$(openssl rand -hex 32)"
 export BRIDGE_DB_PATH="$PWD/bridge.sqlite"
+export BRIDGE_HOST=127.0.0.1
+export BRIDGE_PORT=8788
 node bridge/server.mjs
 ```
 
-The server defaults to binding `127.0.0.1:8787`. A reverse proxy can forward traffic to that local listener. Avoid setting `HOST=0.0.0.0` unless the network and firewall are deliberately configured.
+The bridge defaults to binding `127.0.0.1:8788` so it can run alongside the main webhook/dashboard API on port `8787`. Configure it with `BRIDGE_HOST` and `BRIDGE_PORT` (not the main API's `HOST` and `PORT`). A reverse proxy can forward traffic to that local listener. Avoid setting `HOST=0.0.0.0` unless the network and firewall are deliberately configured.
 
 ## API slice
 
