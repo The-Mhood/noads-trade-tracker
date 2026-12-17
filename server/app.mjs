@@ -131,6 +131,19 @@ export function createApp({ dbPath = './app.sqlite', webhookToken, adminToken, b
         return json(res, 200, { accounts, bridge: 'available' });
       }
 
+      const accountTokenRotation = /^\\/v1\\/accounts\\/([A-Za-z0-9_-]{3,80})\\/token\\/rotate$/.exec(url.pathname);
+      if (req.method === 'POST' && accountTokenRotation) {
+        if (!sameSecret(bearer(req), adminToken)) return json(res, 401, { error: 'unauthorized' });
+        const terminalId = accountTokenRotation[1];
+        const upstream = await bridgeRequest(`/v1/admin/terminals/${encodeURIComponent(terminalId)}/token/rotate`, { method: 'POST' });
+        if (!upstream.configured) return json(res, 503, { error: 'bridge_not_configured' });
+        if (upstream.unavailable) return json(res, 503, { error: 'bridge_unavailable' });
+        if (upstream.status === 404) return json(res, 404, { error: 'terminal_not_found' });
+        if (!upstream.ok) return json(res, 502, { error: upstream.status === 401 ? 'bridge_auth_failed' : 'bridge_upstream_error' });
+        return json(res, 200, { terminalId: upstream.data.terminalId, terminalToken: upstream.data.terminalToken,
+          status: 'awaiting_terminal', rotatedAt: upstream.data.rotatedAt });
+      }
+
       if (req.method === 'POST' && url.pathname === '/v1/accounts/enroll') {
         if (!sameSecret(bearer(req), adminToken)) return json(res, 401, { error: 'unauthorized' });
         const body = parseObjectBody(await readBody(req));
