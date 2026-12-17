@@ -20,9 +20,11 @@ export function readConfig(env = process.env) {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be an integer from 1 to 65535');
   const host = env.HOST === undefined ? '127.0.0.1' : env.HOST;
   if (typeof host !== 'string' || host.length === 0 || host.length > 255) throw new Error('HOST must be a non-empty hostname');
+  const bridgeBaseUrl = env.BRIDGE_BASE_URL === undefined ? 'http://127.0.0.1:8788' : env.BRIDGE_BASE_URL;
+  const bridgeEnrollmentToken = env.BRIDGE_ENROLLMENT_TOKEN;
   const dbPath = env.APP_DB_PATH === undefined ? './app.sqlite' : env.APP_DB_PATH;
   if (typeof dbPath !== 'string' || dbPath.length === 0) throw new Error('APP_DB_PATH must be a non-empty path');
-  return { webhookToken, adminToken, port, host, dbPath };
+  return { webhookToken, adminToken, port, host, dbPath, bridgeBaseUrl, bridgeEnrollmentToken };
 }
 
 export async function start(env = process.env) {
