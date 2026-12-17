@@ -52,6 +52,7 @@ export default function App() {
   const [accountsLoading, setAccountsLoading] = useState(false);
   const [accountsError, setAccountsError] = useState('');
   const [enrolling, setEnrolling] = useState(false);
+  const [rotatingTerminalId, setRotatingTerminalId] = useState('');
   const [enrollmentError, setEnrollmentError] = useState('');
   const [issuedTerminalToken, setIssuedTerminalToken] = useState('');
   const [enrollmentForm, setEnrollmentForm] = useState<EnrollmentForm>({
@@ -113,6 +114,30 @@ export default function App() {
       setEnrolling(false);
     }
   }, [apiBase, adminToken, enrollmentForm, loadAccounts]);
+
+  const rotateTerminalToken = useCallback(async (terminalId: string) => {
+    setEnrollmentError('');
+    setIssuedTerminalToken('');
+    setRotatingTerminalId(terminalId);
+    try {
+      const response = await fetch(`${apiBase.trim().replace(/\\/$/, '')}/v1/accounts/${encodeURIComponent(terminalId)}/token/rotate`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${adminToken.trim()}` },
+      });
+      const data = await response.json() as { terminalToken?: string; error?: string };
+      if (!response.ok || !data.terminalToken) {
+        throw new Error(data.error === 'terminal_not_found'
+          ? 'Terminal was not found in the bridge.'
+          : `Token rotation failed (${response.status}).`);
+      }
+      setIssuedTerminalToken(data.terminalToken);
+      await loadAccounts();
+    } catch (cause) {
+      setEnrollmentError(cause instanceof Error ? cause.message : 'Could not rotate terminal token.');
+    } finally {
+      setRotatingTerminalId('');
+    }
+  }, [apiBase, adminToken, loadAccounts]);
 
   const refresh = useCallback(async (isConnectAttempt = false) => {
     setBusy(true);
@@ -257,10 +282,10 @@ export default function App() {
             {enrollmentError && <div className="errorBanner"><span>!</span> {enrollmentError}</div>}
             {issuedTerminalToken && <div className="issuedToken">
               <strong>ONE-TIME TERMINAL TOKEN</strong>
-              <p>Copy this into the protected EA input on the intended MT5 demo terminal. It is shown only now and is not stored by the dashboard or main API.</p>
+              <p>Terminal ID: <strong>{enrollmentForm.terminalId}</strong>. Copy this token into the protected EA input on that terminal. It is shown only now and is not stored by the dashboard or main API.</p>
               <textarea rows={3} readOnly value={issuedTerminalToken} onFocus={event => event.currentTarget.select()} />
               <button type="button" className="refreshButton" onClick={() => void navigator.clipboard.writeText(issuedTerminalToken)}>COPY TOKEN</button>
-              <small>Keep this token private. If lost, stop before configuring the EA; use the authenticated token-rotation route rather than trying to re-enroll the same terminal ID.</small>
+              <small>Keep this token private. A later rotation invalidates this token and requires updating the EA input before it can reconnect.</small>
             </div>}
           </section>
 
@@ -283,6 +308,8 @@ export default function App() {
                   <div><small>OPEN ORDERS / POSITIONS</small><strong>{account.snapshot.openOrders} / {account.snapshot.openPositions}</strong></div>
                 </div> : <div className="accountWaiting">No authenticated account snapshot received yet.</div>}
                 <div className="accountFoot">LAST HEARTBEAT: {account.lastSeenAt ? fmtTime(account.lastSeenAt) : 'NEVER'} · LAST SNAPSHOT: {account.lastSnapshotAt ? fmtTime(account.lastSnapshotAt) : 'NEVER'}</div>
+                <div className="accountActions"><button type="button" className="filter" disabled={rotatingTerminalId === account.terminalId} onClick={() => void rotateTerminalToken(account.terminalId)}>{rotatingTerminalId === account.terminalId ? 'ROTATING…' : 'ROTATE TERMINAL TOKEN'}</button></div>
+
                 {account.status === 'last_reported_online' && <small className="accountCaution">Last reported online by the EA; freshness monitoring is not yet enabled. Trading remains disabled.</small>}
                 {account.tradingAllowed && <small className="accountCaution">MT5 terminal reports Algo Trading enabled. This does not authorize execution by this application.</small>}
               </article>)}
