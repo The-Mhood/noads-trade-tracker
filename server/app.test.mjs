@@ -130,6 +130,8 @@ test('admin can enroll a demo MT5 terminal and see pending then reported snapsho
   assert.equal(rotation.status, 200);
   const rotatedToken = (await rotation.json()).terminalToken;
   assert.notEqual(rotatedToken, issued.terminalToken);
+  const afterRotation = await request('/v1/accounts', { token: ADMIN });
+  assert.equal((await afterRotation.json()).accounts[0].status, 'awaiting_terminal');
   const timestamp = new Date(now()).toISOString();
   const oldTokenHeartbeat = await bridgeRequest('/v1/terminals/MT5-DEMO-01/heartbeat', {
     token: issued.terminalToken,
