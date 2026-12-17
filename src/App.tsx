@@ -120,7 +120,7 @@ export default function App() {
     setIssuedTerminalToken('');
     setRotatingTerminalId(terminalId);
     try {
-      const response = await fetch(`${apiBase.trim().replace(/\\/$/, '')}/v1/accounts/${encodeURIComponent(terminalId)}/token/rotate`, {
+      const response = await fetch(`${apiBase.trim().replace(/\/$/, '')}/v1/accounts/${encodeURIComponent(terminalId)}/token/rotate`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${adminToken.trim()}` },
       });
