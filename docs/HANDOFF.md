@@ -360,3 +360,14 @@ The selected implementation provider is the self-hosted MT5 bridge. Its current 
 - Root suite now contains 27 tests across bridge (12), inbox (9), HTTP app (3) and startup config (3). Owner-side execution and frontend build have not yet been run for these latest changes.
 - The owner-selected self-hosted route is now stated as active in the implementation roadmap and signal contract. The main architecture document explicitly labels the prior MetaApi-first recommendation/gate as historical for the self-hosted path.
 - This remains a recording/normalization stage only: the bridge still accepts only read_snapshot and cannot place a market or pending order.
+
+### MT5 account management slice — 2026-12-17
+
+- Added authenticated main-API proxy routes `GET /v1/accounts` and `POST /v1/accounts/enroll`. The private bridge enrollment token remains server-side.
+- Added local account metadata storage for display label and account kind. Initial enrollment is restricted to demo accounts.
+- The bridge now loads its settings from the repository-root `.env`, using the same private enrollment secret as the main API.
+- `npm run setup:local` now adds missing bridge settings to an existing `.env` without overwriting existing webhook/admin tokens.
+- Added an Accounts page with demo enrollment, one-time terminal token display, terminal inventory, heartbeat/snapshot indicators and balance/equity/margin/order/position snapshot summaries.
+- Enrollment is explicitly distinct from connection. The UI shows Awaiting Terminal until a heartbeat arrives, Awaiting Snapshot until the first account snapshot arrives, and Last Reported Online when both exist. It does not yet make a freshness claim because a stale-heartbeat threshold has not been selected.
+- Added HTTP integration coverage for enrollment through the main API, pending state, heartbeat, snapshot readback and duplicate enrollment. Root suite is now 29 tests (bridge 12, inbox 9, app 5, startup 3). Latest source is committed but owner-side npm test/build still required.
+- No execution command was added; bridge allowlist remains read_snapshot only. Public HTTPS deployment, actual MT5 terminal EA and MetaEditor compile are still outstanding.
