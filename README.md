@@ -20,7 +20,7 @@ Install dashboard dependencies from repo root:
 npm install
 ```
 
-Create persistent local-only credentials once (this never overwrites an existing `.env`):
+Prepare persistent local-only credentials (creates `.env`, or adds missing settings without replacing existing secrets):
 
 ```bash
 npm run setup:local
