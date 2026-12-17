@@ -889,11 +889,9 @@ Rule: before MVP Phase 1, every material technical assumption gets either a vali
 | U5 | Dedupe/idempotency, SQLite persistence, state machine, fan-out arithmetic | No — standard engineering | No POC; unit tests in Phase 3 |
 | U6 | Charting Library integration | Not yet — v2, license-gated | POC when the license is granted |
 
-### POC-1 — MetaApi end-to-end demo execution (critical path)
-- **Minimum code:** one Node script (`poc/metaapi-exec.mjs`), zero dependencies (native fetch), no UI, no production files touched.
-- **Historical initial scope (superseded by full eight-type matrix below):** connect/provision the owner's demo MT account → wait until DEPLOYED → read balance/equity/free margin → read live symbol spec (XAUUSD or owner's symbol) → run §8A sizing math on the real spec → place a minimum-lot market order with SL/TP + idempotency comment → verify fill + price → close it → place an away-from-market limit order → cancel it → capture a deliberate rejection (bad symbol) with the broker error code. Latency measured at each hop; raw responses logged.
-- **Historical prerequisites:** owner-supplied demo account and provider token. A MetaApi account is **not known to be free**; deployment/hosting and possible other charges apply. Secrets stay out of Git.
-- **Current acceptance:** [all supported entry types, lifecycle evidence and incident rules](poc/POC-1-next-run-plan.md); public [provider evidence/unknowns](poc/MetaApi-provider-evidence.md). Demo-only testing is authorized when account access/balance exist; a historical step-count pass or offline simulation alone does not close POC-1.
+### Historical POC-1 — MetaApi end-to-end demo execution (separate provider evidence)
+
+MetaApi POC-1 remains historically OPEN, not PASS. It is not the active implementation provider and its results do not validate the self-hosted MT5 bridge. The owner selected the self-hosted MT5 bridge for the current product path. Keep the original provider test plan and historical evidence in `docs/poc/`, but do not make the MetaApi gate a blocker for the self-hosted account/EA/HTTPS milestones.
 
 ### POC-2 — real TradingView webhook → our receiver
 - **Minimum code:** one Node script (`poc/webhook-receiver.mjs`) exposing `POST /webhook/:token` on the sandbox's public HTTPS preview URL.
