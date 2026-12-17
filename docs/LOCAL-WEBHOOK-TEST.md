@@ -12,7 +12,7 @@ npm run setup:local
 
 This creates `.env` only if it does not already exist. It generates separate random webhook/admin tokens and sets local API defaults. The file is git-ignored and created with owner-only permissions. It never prints the secret values. If `.env` already exists, it is left unchanged.
 
-## 2. Start the API
+## 2. Prepare and start both backend services\n\nRun `npm run setup:local` again after pulling the MT5 account batch. It adds only missing bridge settings to an existing `.env` and preserves the current webhook/admin credentials.\n\nStart the read-only MT5 bridge in Terminal 1:\n\n```bash\nnode bridge/server.mjs\n```\n\nKeep it running. It listens on `127.0.0.1:8788`.\n\n## 3. Start the main API
 
 Copy the admin token to your clipboard (without printing it), then start the API:
 
@@ -23,7 +23,7 @@ node server/start.mjs
 
 Keep this Terminal running. It listens on `http://127.0.0.1:8787`. The API automatically loads the repository-root `.env`; shell-exported values take precedence over values in the file.
 
-## 3. Connect the dashboard
+## 4. Connect the dashboard
 
 In a second Terminal:
 
@@ -37,7 +37,7 @@ Expected: `Connected successfully`. The dashboard should display any previously 
 
 If the dashboard returns `Admin authentication failed`, select the entire token field and paste again from the API's `.env`. The admin token is different from the webhook token. Do not rotate secrets merely to retry the dashboard.
 
-## 4. Optional local webhook route smoke test
+## 5. Optional local webhook route smoke test
 
 TradingView's alert configuration supplies a webhook URL and alert-message body, not a custom Authorization-header field. The backend therefore supports a per-user secret in the URL path:
 
@@ -63,7 +63,7 @@ A pending SELL LIMIT uses action "sell" with entry above the stop-loss and take-
 
 The previous bearer-header route remains supported for local callers. Do not paste the URL/token into chat or screenshots. Production use still requires a public HTTPS endpoint on port 443 and proxy/access-log redaction; localhost is not reachable by TradingView.
 
-## 5. Automated checks
+## 6. Automated checks
 
 From the repository root:
 
