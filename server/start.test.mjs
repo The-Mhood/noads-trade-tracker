@@ -8,9 +8,9 @@ import { loadLocalEnvFile, readConfig } from './start.mjs';
 
 const base = { WEBHOOK_TOKEN: 'webhook-secret-that-is-32-characters-minimum', ADMIN_TOKEN: 'admin-secret-that-is-32-characters-minimum' };
 test('runtime config applies local-safe defaults and reads database path', () => {
-  assert.deepEqual(readConfig(base), { webhookToken: base.WEBHOOK_TOKEN, adminToken: base.ADMIN_TOKEN, port: 8787, host: '127.0.0.1', dbPath: './app.sqlite' });
-  assert.deepEqual(readConfig({ ...base, PORT: '9000', HOST: '0.0.0.0', APP_DB_PATH: '/data/app.sqlite' }),
-    { webhookToken: base.WEBHOOK_TOKEN, adminToken: base.ADMIN_TOKEN, port: 9000, host: '0.0.0.0', dbPath: '/data/app.sqlite' });
+  assert.deepEqual(readConfig(base), { webhookToken: base.WEBHOOK_TOKEN, adminToken: base.ADMIN_TOKEN, port: 8787, host: '127.0.0.1', dbPath: './app.sqlite', bridgeBaseUrl: 'http://127.0.0.1:8788', bridgeEnrollmentToken: undefined });
+  assert.deepEqual(readConfig({ ...base, PORT: '9000', HOST: '0.0.0.0', APP_DB_PATH: '/data/app.sqlite', BRIDGE_BASE_URL: 'https://bridge.example.com', BRIDGE_ENROLLMENT_TOKEN: 'bridge-enrollment-secret-that-is-long-enough' }),
+    { webhookToken: base.WEBHOOK_TOKEN, adminToken: base.ADMIN_TOKEN, port: 9000, host: '0.0.0.0', dbPath: '/data/app.sqlite', bridgeBaseUrl: 'https://bridge.example.com', bridgeEnrollmentToken: 'bridge-enrollment-secret-that-is-long-enough' });
 });
 test('runtime config fails closed for missing secrets and invalid port', () => {
   assert.throws(() => readConfig({ ADMIN_TOKEN: base.ADMIN_TOKEN }), /WEBHOOK_TOKEN/);
