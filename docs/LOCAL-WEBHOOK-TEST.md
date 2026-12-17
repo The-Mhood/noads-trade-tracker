@@ -10,22 +10,34 @@ From the repository root:
 npm run setup:local
 ```
 
-This creates `.env` only if it does not already exist. It generates separate random webhook/admin tokens and sets local API defaults. The file is git-ignored and created with owner-only permissions. It never prints the secret values. If `.env` already exists, it is left unchanged.
+This creates `.env` if missing, or adds only missing MT5 bridge settings to an existing file. Existing webhook/admin credentials are preserved. It generates separate random webhook, admin and bridge-enrollment secrets, sets local loopback defaults, and creates/maintains owner-only permissions. Secret values are never printed.
 
-## 2. Prepare and start both backend services\n\nRun `npm run setup:local` again after pulling the MT5 account batch. It adds only missing bridge settings to an existing `.env` and preserves the current webhook/admin credentials.\n\nStart the read-only MT5 bridge in Terminal 1:\n\n```bash\nnode bridge/server.mjs\n```\n\nKeep it running. It listens on `127.0.0.1:8788`.\n\n## 3. Start the main API
+## 2. Prepare and start both backend services
+
+Run `npm run setup:local` again after pulling the MT5 account batch. It adds only missing bridge settings to an existing `.env` and preserves the current webhook/admin credentials.
+
+Start the read-only MT5 bridge in Terminal 1:
+
+```bash
+env -u BRIDGE_ENROLLMENT_TOKEN -u BRIDGE_HOST -u BRIDGE_PORT -u BRIDGE_DB_PATH node bridge/server.mjs
+```
+
+Keep it running. It listens on `127.0.0.1:8788`.
+
+## 3. Start the main API
 
 Copy the admin token to your clipboard (without printing it), then start the API:
 
 ```bash
 sed -n 's/^ADMIN_TOKEN=//p' .env | pbcopy
-node server/start.mjs
+env -u WEBHOOK_TOKEN -u ADMIN_TOKEN -u PORT -u HOST -u APP_DB_PATH -u BRIDGE_BASE_URL -u BRIDGE_ENROLLMENT_TOKEN node server/start.mjs
 ```
 
 Keep this Terminal running. It listens on `http://127.0.0.1:8787`. The API automatically loads the repository-root `.env`; shell-exported values take precedence over values in the file.
 
 ## 4. Connect the dashboard
 
-In a second Terminal:
+In a third Terminal:
 
 ```bash
 npm run dev
@@ -33,7 +45,7 @@ npm run dev
 
 Open `http://127.0.0.1:5173`. Paste the admin token copied in Step 2 into ADMIN BEARER TOKEN, then click CONNECT.
 
-Expected: `Connected successfully`. The dashboard should display any previously stored signals and audit events. For the known prior local test, expect one signal and two audit events if `app.sqlite` was retained. A fresh database will show zero until a webhook is sent.
+Expected: `Connected successfully`. The dashboard should display any previously stored signals and audit events. Open the MT5 accounts page using the account icon in the left rail to enroll a demo terminal and inspect bridge status. For the known prior local test, expect one signal and two audit events if `app.sqlite` was retained. A fresh database will show zero until a webhook is sent.
 
 If the dashboard returns `Admin authentication failed`, select the entire token field and paste again from the API's `.env`. The admin token is different from the webhook token. Do not rotate secrets merely to retry the dashboard.
 
