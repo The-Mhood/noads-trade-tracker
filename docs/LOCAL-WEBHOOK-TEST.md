@@ -84,4 +84,4 @@ npm test
 npm run build
 ```
 
-The root suite currently contains 27 Node test cases. These tests and the frontend build do not connect to MT5 and do not execute orders.
+The root suite currently contains 29 Node test cases. These tests and the frontend build do not connect to MT5 and do not execute orders.
