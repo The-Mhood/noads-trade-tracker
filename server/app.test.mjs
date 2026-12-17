@@ -170,4 +170,9 @@ test('account enrollment rejects invalid identities and fails clearly when bridg
   });
   assert.equal(invalid.status, 400);
   assert.equal((await request('/v1/accounts', { token: ADMIN })).status, 503);
+  const liveAccount = await request('/v1/accounts/enroll', {
+    method: 'POST', token: ADMIN,
+    body: { terminalId: 'MT5-LIVE-01', login: '12345678', server: 'Broker-Live', platform: 'mt5', label: 'Live', accountKind: 'live' },
+  });
+  assert.equal(liveAccount.status, 400);
 });
