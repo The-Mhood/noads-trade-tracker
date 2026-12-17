@@ -131,7 +131,7 @@ export function createApp({ dbPath = './app.sqlite', webhookToken, adminToken, b
         return json(res, 200, { accounts, bridge: 'available' });
       }
 
-      const accountTokenRotation = /^\\/v1\\/accounts\\/([A-Za-z0-9_-]{3,80})\\/token\\/rotate$/.exec(url.pathname);
+      const accountTokenRotation = /^\/v1\/accounts\/([A-Za-z0-9_-]{3,80})\/token\/rotate$/.exec(url.pathname);
       if (req.method === 'POST' && accountTokenRotation) {
         if (!sameSecret(bearer(req), adminToken)) return json(res, 401, { error: 'unauthorized' });
         const terminalId = accountTokenRotation[1];
