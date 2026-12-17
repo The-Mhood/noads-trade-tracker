@@ -62,8 +62,10 @@ Sizing must use broker-authoritative contract/tick/volume/margin data and a fres
 
 ### Batch 2 — MT5 account enrollment and visibility
 
-- Secure server-side bridge enrollment proxy and account metadata (label, account kind), with server-only enrollment credentials and one-time terminal-token return.
-- One-time issued terminal token shown only to the owner for protected EA input.
+<implementation>Initial code slice implemented; local build and integration tests pending.</implementation>
+
+- Authenticated server-side bridge enrollment and inventory proxy, with server-only enrollment credentials and one-time terminal-token return.
+- Accounts page for demo terminal enrollment, terminal inventory, heartbeat/snapshot status and account snapshot summaries.
 - Terminal inventory, heartbeat, latest snapshot, live account balance/equity/free margin, broker/server and terminal connection health.
 - A terminal must show Pending/Disconnected until a valid authenticated snapshot arrives. A database enrollment alone is not a connected account.
 - Acceptance: one intended demo terminal enrolls, EA authenticates to public HTTPS bridge, terminal heartbeat and snapshot appear, account identity is exact, and a second request cannot silently bind a different login/server.
