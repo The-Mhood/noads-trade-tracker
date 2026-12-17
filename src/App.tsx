@@ -55,6 +55,7 @@ export default function App() {
   const [rotatingTerminalId, setRotatingTerminalId] = useState('');
   const [enrollmentError, setEnrollmentError] = useState('');
   const [issuedTerminalToken, setIssuedTerminalToken] = useState('');
+  const [issuedTokenTerminalId, setIssuedTokenTerminalId] = useState('');
   const [enrollmentForm, setEnrollmentForm] = useState<EnrollmentForm>({
     terminalId: 'MT5-DEMO-01', login: '', server: '', label: 'My MT5 demo', accountKind: 'demo',
   });
@@ -88,6 +89,7 @@ export default function App() {
     event.preventDefault();
     setEnrollmentError('');
     setIssuedTerminalToken('');
+    setIssuedTokenTerminalId('');
     setEnrolling(true);
     try {
       const response = await fetch(`${apiBase.trim().replace(/\/$/, '')}/v1/accounts/enroll`, {
@@ -95,7 +97,7 @@ export default function App() {
         headers: { Authorization: `Bearer ${adminToken.trim()}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...enrollmentForm, platform: 'mt5' }),
       });
-      const data = await response.json() as { terminalToken?: string; error?: string };
+      const data = await response.json() as { terminalToken?: string; terminalId?: string; error?: string };
       if (!response.ok) {
         const messages: Record<string, string> = {
           terminal_already_enrolled: 'This terminal ID is already enrolled. Use the existing account entry or rotate its terminal token.',
@@ -107,6 +109,7 @@ export default function App() {
       }
       if (!data.terminalToken) throw new Error('The bridge did not return a terminal token.');
       setIssuedTerminalToken(data.terminalToken);
+      setIssuedTokenTerminalId(data.terminalId ?? enrollmentForm.terminalId);
       await loadAccounts();
     } catch (cause) {
       setEnrollmentError(cause instanceof Error ? cause.message : 'Could not enroll MT5 terminal.');
@@ -118,19 +121,21 @@ export default function App() {
   const rotateTerminalToken = useCallback(async (terminalId: string) => {
     setEnrollmentError('');
     setIssuedTerminalToken('');
+    setIssuedTokenTerminalId('');
     setRotatingTerminalId(terminalId);
     try {
       const response = await fetch(`${apiBase.trim().replace(/\/$/, '')}/v1/accounts/${encodeURIComponent(terminalId)}/token/rotate`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${adminToken.trim()}` },
       });
-      const data = await response.json() as { terminalToken?: string; error?: string };
+      const data = await response.json() as { terminalToken?: string; terminalId?: string; error?: string };
       if (!response.ok || !data.terminalToken) {
         throw new Error(data.error === 'terminal_not_found'
           ? 'Terminal was not found in the bridge.'
           : `Token rotation failed (${response.status}).`);
       }
       setIssuedTerminalToken(data.terminalToken);
+      setIssuedTokenTerminalId(data.terminalId ?? terminalId);
       await loadAccounts();
     } catch (cause) {
       setEnrollmentError(cause instanceof Error ? cause.message : 'Could not rotate terminal token.');
@@ -282,7 +287,7 @@ export default function App() {
             {enrollmentError && <div className="errorBanner"><span>!</span> {enrollmentError}</div>}
             {issuedTerminalToken && <div className="issuedToken">
               <strong>ONE-TIME TERMINAL TOKEN</strong>
-              <p>Terminal ID: <strong>{enrollmentForm.terminalId}</strong>. Copy this token into the protected EA input on that terminal. It is shown only now and is not stored by the dashboard or main API.</p>
+              <p>Terminal ID: <strong>{issuedTokenTerminalId}</strong>. Copy this token into the protected EA input on that terminal. It is shown only now and is not stored by the dashboard or main API.</p>
               <textarea rows={3} readOnly value={issuedTerminalToken} onFocus={event => event.currentTarget.select()} />
               <button type="button" className="refreshButton" onClick={() => void navigator.clipboard.writeText(issuedTerminalToken)}>COPY TOKEN</button>
               <small>Keep this token private. A later rotation invalidates this token and requires updating the EA input before it can reconnect.</small>
