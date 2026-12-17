@@ -138,7 +138,7 @@ export function createApp({ dbPath = './app.sqlite', webhookToken, adminToken, b
         const validLogin = typeof body?.login === 'string' && /^[0-9]{1,20}$/.test(body.login);
         const validServer = typeof body?.server === 'string' && body.server.trim().length > 0 && body.server.length <= 120;
         const validLabel = typeof body?.label === 'string' && body.label.trim().length > 0 && body.label.trim().length <= 60;
-        const validKind = ['demo','propfirm','live'].includes(body?.accountKind);
+        const validKind = body?.accountKind === 'demo';
         if (!validTerminalId || !validLogin || !validServer || !validLabel || !validKind || body?.platform !== 'mt5') {
           return json(res, 400, { error: 'invalid_account_enrollment' });
         }
