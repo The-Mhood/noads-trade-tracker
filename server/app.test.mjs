@@ -126,9 +126,18 @@ test('admin can enroll a demo MT5 terminal and see pending then reported snapsho
   assert.equal(enrolled.status, 'awaiting_terminal');
   assert.equal(enrolled.snapshot, null);
 
+  const rotation = await request('/v1/accounts/MT5-DEMO-01/token/rotate', { method: 'POST', token: ADMIN });
+  assert.equal(rotation.status, 200);
+  const rotatedToken = (await rotation.json()).terminalToken;
+  assert.notEqual(rotatedToken, issued.terminalToken);
   const timestamp = new Date(now()).toISOString();
-  const heartbeat = await bridgeRequest('/v1/terminals/MT5-DEMO-01/heartbeat', {
+  const oldTokenHeartbeat = await bridgeRequest('/v1/terminals/MT5-DEMO-01/heartbeat', {
     token: issued.terminalToken,
+    body: { reportedAt: timestamp, terminalConnected: true, tradingAllowed: false, eaVersion: '0.1.0' },
+  });
+  assert.equal(oldTokenHeartbeat.status, 401);
+  const heartbeat = await bridgeRequest('/v1/terminals/MT5-DEMO-01/heartbeat', {
+    token: rotatedToken,
     body: { reportedAt: timestamp, terminalConnected: true, tradingAllowed: false, eaVersion: '0.1.0' },
   });
   assert.equal(heartbeat.status, 200);
@@ -136,7 +145,7 @@ test('admin can enroll a demo MT5 terminal and see pending then reported snapsho
   assert.equal((await afterHeartbeat.json()).accounts[0].status, 'awaiting_snapshot');
 
   const snapshot = await bridgeRequest('/v1/terminals/MT5-DEMO-01/snapshots', {
-    token: issued.terminalToken,
+    token: rotatedToken,
     body: {
       snapshotId: 'snapshot-demo-001',
       capturedAt: timestamp,
