@@ -26,16 +26,22 @@ Create persistent local-only credentials once (this never overwrites an existing
 npm run setup:local
 ```
 
-The command creates a git-ignored `.env` with distinct random 64-character webhook/admin tokens, local loopback defaults and owner-only file permissions. The API loads this file automatically. Shell-exported values take precedence. Copy the dashboard admin token to the clipboard without printing it:
+The command creates a git-ignored `.env` with separate random 64-character webhook, admin and bridge-enrollment tokens, local loopback defaults and owner-only file permissions. The API loads this file automatically. Shell-exported values take precedence. Copy the dashboard admin token to the clipboard without printing it:
 
 ```bash
 sed -n 's/^ADMIN_TOKEN=//p' .env | pbcopy
 ```
 
-Keep `.env` private and never commit it. Start the read-only MT5 bridge in terminal one with the same root `.env` settings:\n\n```bash\nnode bridge/server.mjs\n```\n\nStart the main API in terminal two:
+Keep `.env` private and never commit it. Start the read-only MT5 bridge in terminal one with the same root `.env` settings:
 
 ```bash
-node server/start.mjs
+env -u BRIDGE_ENROLLMENT_TOKEN -u BRIDGE_HOST -u BRIDGE_PORT -u BRIDGE_DB_PATH node bridge/server.mjs
+```
+
+Start the main API in terminal two:
+
+```bash
+env -u WEBHOOK_TOKEN -u ADMIN_TOKEN -u PORT -u HOST -u APP_DB_PATH -u BRIDGE_BASE_URL -u BRIDGE_ENROLLMENT_TOKEN node server/start.mjs
 ```
 
 For safe credential setup, admin-token synchronization, and webhook replay verification, follow the [local webhook test handout](docs/LOCAL-WEBHOOK-TEST.md).
