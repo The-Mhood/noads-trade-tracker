@@ -26,7 +26,7 @@ async function readBody(req) {
   return Buffer.concat(chunks).toString('utf8');
 }
 
-export function createApp({ dbPath = './app.sqlite', webhookToken, adminToken, now = () => Date.now() } = {}) {
+export function createApp({ dbPath = './app.sqlite', webhookToken, adminToken, bridgeBaseUrl = 'http://127.0.0.1:8788', bridgeEnrollmentToken, fetchImpl = globalThis.fetch, now = () => Date.now() } = {}) {
   if (!webhookToken || webhookToken.length < 32) throw new Error('WEBHOOK_TOKEN must be at least 32 characters');
   if (!adminToken || adminToken.length < 32) throw new Error('ADMIN_TOKEN must be at least 32 characters');
   const db = new DatabaseSync(dbPath);
@@ -38,12 +38,123 @@ export function createApp({ dbPath = './app.sqlite', webhookToken, adminToken, n
       http_status INTEGER NOT NULL, reason TEXT
     );
     CREATE INDEX IF NOT EXISTS signal_audit_occurred_at ON signal_audit_events(occurred_at);
+    CREATE TABLE IF NOT EXISTS terminal_account_metadata (
+      terminal_id TEXT PRIMARY KEY,
+      label TEXT NOT NULL,
+      account_kind TEXT NOT NULL CHECK(account_kind IN ('demo','propfirm','live')),
+      created_at TEXT NOT NULL
+    );
   `);
   const insertAudit = db.prepare('INSERT INTO signal_audit_events (id, signal_id, occurred_at, event_type, http_status, reason) VALUES (?, ?, ?, ?, ?, ?)');
+  const accountMetadata = db.prepare('SELECT label, account_kind, created_at FROM terminal_account_metadata WHERE terminal_id = ?');
+  const saveAccountMetadata = db.prepare(`INSERT INTO terminal_account_metadata (terminal_id, label, account_kind, created_at)
+    VALUES (?, ?, ?, ?) ON CONFLICT(terminal_id) DO UPDATE SET label=excluded.label, account_kind=excluded.account_kind`);
+  const normalizedBridgeBaseUrl = bridgeBaseUrl.replace(/\/+$/, '');
+  async function bridgeRequest(path, { method = 'GET', body } = {}) {
+    if (!bridgeEnrollmentToken) return { configured: false };
+    let response;
+    try {
+      response = await fetchImpl(`${normalizedBridgeBaseUrl}${path}`, {
+        method,
+        headers: {
+          authorization: `Bearer ${bridgeEnrollmentToken}`,
+          ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: AbortSignal.timeout(5000),
+      });
+    } catch {
+      return { configured: true, unavailable: true };
+    }
+    let data = null;
+    try { data = await response.json(); } catch {}
+    return { configured: true, status: response.status, ok: response.ok, data };
+  }
+  function parseObjectBody(raw) {
+    let value;
+    try { value = JSON.parse(raw); } catch { return null; }
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
+  }
   const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url ?? '/', 'http://app.local');
       if (req.method === 'GET' && url.pathname === '/health') return json(res, 200, { status: 'ok', service: 'noads-trade-tracker-api', time: new Date(now()).toISOString() });
+      if (req.method === 'GET' && url.pathname === '/v1/accounts') {
+        if (!sameSecret(bearer(req), adminToken)) return json(res, 401, { error: 'unauthorized' });
+        const upstream = await bridgeRequest('/v1/admin/terminals');
+        if (!upstream.configured) return json(res, 503, { error: 'bridge_not_configured' });
+        if (upstream.unavailable) return json(res, 503, { error: 'bridge_unavailable' });
+        if (!upstream.ok) return json(res, 502, { error: upstream.status === 401 ? 'bridge_auth_failed' : 'bridge_upstream_error' });
+        const terminals = Array.isArray(upstream.data?.terminals) ? upstream.data.terminals : [];
+        const accounts = await Promise.all(terminals.map(async terminal => {
+          const metadata = accountMetadata.get(terminal.terminalId);
+          let snapshot = null;
+          if (terminal.lastSnapshotAt) {
+            const latest = await bridgeRequest(`/v1/admin/terminals/${encodeURIComponent(terminal.terminalId)}/snapshots/latest`);
+            if (!latest.configured || latest.unavailable || (!latest.ok && latest.status !== 404)) {
+              return { terminalId: terminal.terminalId, label: metadata?.label ?? terminal.terminalId,
+                accountKind: metadata?.account_kind ?? 'demo', login: terminal.login, server: terminal.server,
+                platform: terminal.platform, status: 'snapshot_unavailable', terminalConnected: terminal.terminalConnected,
+                tradingAllowed: terminal.tradingAllowed, lastSeenAt: terminal.lastSeenAt, lastSnapshotAt: terminal.lastSnapshotAt,
+                snapshot: null };
+            }
+            if (latest.ok) snapshot = latest.data;
+          }
+          const status = !terminal.lastSeenAt ? 'awaiting_terminal'
+            : !terminal.terminalConnected ? 'disconnected'
+              : !snapshot ? 'awaiting_snapshot' : 'last_reported_online';
+          return {
+            terminalId: terminal.terminalId,
+            label: metadata?.label ?? terminal.terminalId,
+            accountKind: metadata?.account_kind ?? 'demo',
+            login: terminal.login,
+            server: terminal.server,
+            platform: terminal.platform,
+            status,
+            terminalConnected: terminal.terminalConnected,
+            tradingAllowed: terminal.tradingAllowed,
+            createdAt: terminal.createdAt,
+            lastSeenAt: terminal.lastSeenAt,
+            lastSnapshotAt: terminal.lastSnapshotAt,
+            snapshot: snapshot ? {
+              snapshotId: snapshot.snapshotId,
+              capturedAt: snapshot.capturedAt,
+              receivedAt: snapshot.receivedAt,
+              account: snapshot.account,
+              quote: snapshot.quote,
+              openOrders: snapshot.orders.length,
+              openPositions: snapshot.positions.length,
+              historyCoverage: snapshot.historyCoverage,
+            } : null,
+          };
+        }));
+        return json(res, 200, { accounts, bridge: 'available' });
+      }
+
+      if (req.method === 'POST' && url.pathname === '/v1/accounts/enroll') {
+        if (!sameSecret(bearer(req), adminToken)) return json(res, 401, { error: 'unauthorized' });
+        const body = parseObjectBody(await readBody(req));
+        const validTerminalId = typeof body?.terminalId === 'string' && /^[A-Za-z0-9_-]{3,80}$/.test(body.terminalId);
+        const validLogin = typeof body?.login === 'string' && /^[0-9]{1,20}$/.test(body.login);
+        const validServer = typeof body?.server === 'string' && body.server.trim().length > 0 && body.server.length <= 120;
+        const validLabel = typeof body?.label === 'string' && body.label.trim().length > 0 && body.label.trim().length <= 60;
+        const validKind = ['demo','propfirm','live'].includes(body?.accountKind);
+        if (!validTerminalId || !validLogin || !validServer || !validLabel || !validKind || body?.platform !== 'mt5') {
+          return json(res, 400, { error: 'invalid_account_enrollment' });
+        }
+        const upstream = await bridgeRequest('/v1/enroll', { method: 'POST', body: {
+          terminalId: body.terminalId, login: body.login, server: body.server.trim(), platform: 'mt5',
+        }});
+        if (!upstream.configured) return json(res, 503, { error: 'bridge_not_configured' });
+        if (upstream.unavailable) return json(res, 503, { error: 'bridge_unavailable' });
+        if (upstream.status === 409) return json(res, 409, { error: 'terminal_already_enrolled' });
+        if (!upstream.ok) return json(res, 502, { error: upstream.status === 401 ? 'bridge_auth_failed' : 'bridge_upstream_error' });
+        saveAccountMetadata.run(body.terminalId, body.label.trim(), body.accountKind, new Date(now()).toISOString());
+        // The terminal token is returned exactly once and never persisted by the app API.
+        return json(res, 201, { terminalId: upstream.data.terminalId, terminalToken: upstream.data.terminalToken,
+          createdAt: upstream.data.createdAt, status: 'awaiting_terminal' });
+      }
+
       const webhookPathPrefix = '/v1/webhooks/tradingview/';
       const webhookPathToken = url.pathname.startsWith(webhookPathPrefix)
         ? url.pathname.slice(webhookPathPrefix.length) : null;
