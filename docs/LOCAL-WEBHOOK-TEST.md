@@ -14,7 +14,7 @@ This creates `.env` if missing, or adds only missing MT5 bridge settings to an e
 
 ## 2. Prepare and start both backend services
 
-Run `npm run setup:local` again after pulling the MT5 account batch. It adds only missing bridge settings to an existing `.env` and preserves the current webhook/admin credentials.
+The setup command in Step 1 also prepares the MT5 bridge settings. When `.env` already exists, it adds only missing values and preserves the current webhook/admin credentials.
 
 Start the read-only MT5 bridge in Terminal 1:
 
