@@ -65,7 +65,7 @@ Sizing must use broker-authoritative contract/tick/volume/margin data and a fres
 **Status:** Initial code slice implemented in source; local build and integration checks pending.
 
 - Authenticated server-side bridge enrollment and inventory proxy, with server-only enrollment credentials and one-time terminal-token return.
-- Accounts page for demo terminal enrollment, terminal inventory, heartbeat/snapshot status and account snapshot summaries.
+- Accounts page for demo terminal enrollment, terminal inventory, heartbeat/snapshot status, account snapshot summaries and authenticated token rotation.
 - A terminal must show Pending/Disconnected until a valid authenticated snapshot arrives. A database enrollment alone is not a connected account.
 - Acceptance: one intended demo terminal enrolls, EA authenticates to public HTTPS bridge, terminal heartbeat and snapshot appear, account identity is exact, and a second request cannot silently bind a different login/server.
 
