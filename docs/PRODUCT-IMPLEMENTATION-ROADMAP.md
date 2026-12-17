@@ -95,7 +95,7 @@ Sizing must use broker-authoritative contract/tick/volume/margin data and a fres
 
 - No public HTTPS deployment for the app/bridge.
 - No MT5 terminal enrolled and observed with a real authenticated heartbeat/snapshot.
-- No account management or risk configuration UI/API in the current dashboard.
+- Per-account risk configuration and symbol mapping UI/API are not yet implemented. The initial demo enrollment/visibility page now exists.
 - No symbol mapping, canonical risk engine, execution command, or order-sending MQL function.
 - No actual TradingView alert has delivered to this current implementation endpoint; the local curl test only proves the local HTTP receiver.
 - MetaEditor compile and Windows MT5 demo terminal validation have not been recorded.
