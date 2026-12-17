@@ -1,6 +1,6 @@
 # Local webhook and dashboard smoke test
 
-This checks the local API, the TradingView-compatible URL-token route, dashboard authentication, signal persistence and audit visibility. It does **not** place trades; execution remains disabled.
+This checks local API authentication, read-only MT5 bridge enrollment/inventory, dashboard visibility and webhook intake. It does **not** connect a real broker terminal unless the EA is separately installed, and it does **not** place trades; execution remains disabled.
 
 ## 1. Create persistent local credentials
 
@@ -45,7 +45,7 @@ npm run dev
 
 Open `http://127.0.0.1:5173`. Paste the admin token copied in Step 2 into ADMIN BEARER TOKEN, then click CONNECT.
 
-Expected: `Connected successfully`. The dashboard should display any previously stored signals and audit events. Open the MT5 accounts page using the account icon in the left rail to enroll a demo terminal and inspect bridge status. For the known prior local test, expect one signal and two audit events if `app.sqlite` was retained. A fresh database will show zero until a webhook is sent.
+Expected: `Connected successfully` for the main API. The Accounts page will separately report bridge availability or a clear bridge error. The dashboard should display any previously stored signals and audit events. Open the MT5 accounts page using the account icon in the left rail to enroll a demo terminal and inspect bridge status. Enrollment should appear as AWAITING TERMINAL; it must not say connected until the authenticated EA reports heartbeat and a snapshot. For the known prior local test, expect one signal and two audit events if `app.sqlite` was retained. A fresh database will show zero until a webhook is sent.
 
 If the dashboard returns `Admin authentication failed`, select the entire token field and paste again from the API's `.env`. The admin token is different from the webhook token. Do not rotate secrets merely to retry the dashboard.
 
