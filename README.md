@@ -8,9 +8,9 @@ NoAds Trade Tracker is a personal TradingView alert intake and MT terminal integ
 - React 18 + TypeScript + Vite monitoring dashboard.
 - Dashboard reads authenticated signal summary, inbox list/detail APIs, and audit feed.
 - Vite local proxy maps `/api/*` to `http://127.0.0.1:8787/*`.
-- Self-hosted MT5 bridge remains a separate read-only terminal heartbeat/account snapshot adapter.
+- Self-hosted MT5 bridge remains a separate read-only terminal heartbeat/account snapshot adapter, proxied through authenticated `/v1/accounts` routes in the main API.
 - Main webhook/dashboard API defaults to `127.0.0.1:8787`; the independent self-hosted MT5 bridge defaults to `127.0.0.1:8788` (`BRIDGE_HOST` / `BRIDGE_PORT`).
-- Trading execution, risk sizing, account connection UI, and order mutation are not currently wired into this dashboard.
+- Trading execution and risk sizing are not implemented. Account enrollment and read-only bridge visibility are being added; enrollment alone does not mean the terminal is connected.
 
 ## Local setup
 
@@ -40,7 +40,7 @@ node server/start.mjs
 
 For safe credential setup, admin-token synchronization, and webhook replay verification, follow the [local webhook test handout](docs/LOCAL-WEBHOOK-TEST.md).
 
-Start the Vite dashboard in terminal two:
+Start the Vite dashboard in terminal three:
 
 ```bash
 npm run dev
