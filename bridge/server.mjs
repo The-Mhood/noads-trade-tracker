@@ -159,7 +159,7 @@ export function createBridge({ dbPath = process.env.BRIDGE_DB_PATH ?? './bridge.
     latestSnapshot: db.prepare('SELECT snapshot_id, captured_at, received_at, account_json, quote_json, orders_json, positions_json, history_coverage_json FROM snapshots WHERE terminal_id = ? ORDER BY received_at DESC LIMIT 1'),
     insertTerminal: db.prepare('INSERT INTO terminals(terminal_id, login, server, platform, token_hash, created_at) VALUES(?,?,?,?,?,?)'),
     updateHeartbeat: db.prepare('UPDATE terminals SET last_seen_at=?, terminal_connected=?, trading_allowed=? WHERE terminal_id=?'),
-    rotateToken: db.prepare('UPDATE terminals SET token_hash=? WHERE terminal_id=?'),
+    rotateToken: db.prepare('UPDATE terminals SET token_hash=?, terminal_connected=0, last_seen_at=NULL WHERE terminal_id=?'),
     enqueue: db.prepare('INSERT INTO commands(command_id, terminal_id, command_type, status, created_at, expires_at) VALUES(?,?,?,\'queued\',?,?)'),
     nextCommand: db.prepare('SELECT command_id, command_type, created_at, expires_at FROM commands WHERE terminal_id=? AND status=\'queued\' AND expires_at>? ORDER BY created_at LIMIT 1'),
     markDelivered: db.prepare('UPDATE commands SET status=\'delivered\', delivered_at=? WHERE command_id=? AND status=\'queued\''),
