@@ -32,7 +32,7 @@ The command creates a git-ignored `.env` with distinct random 64-character webho
 sed -n 's/^ADMIN_TOKEN=//p' .env | pbcopy
 ```
 
-Keep `.env` private and never commit it. Start the API in terminal one:
+Keep `.env` private and never commit it. Start the read-only MT5 bridge in terminal one with the same root `.env` settings:\n\n```bash\nnode bridge/server.mjs\n```\n\nStart the main API in terminal two:
 
 ```bash
 node server/start.mjs
