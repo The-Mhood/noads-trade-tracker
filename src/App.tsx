@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import type { FormEvent } from 'react';
 import './styles.css';
 
 type Signal = {
@@ -80,9 +81,9 @@ export default function App() {
     } finally {
       setAccountsLoading(false);
     }
-  }, [apiBase, adminToken, loadAccounts]);
+  }, [apiBase, adminToken]);
 
-  const enrollAccount = useCallback(async (event: React.FormEvent<HTMLFormElement>) => {
+  const enrollAccount = useCallback(async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setEnrollmentError('');
     setIssuedTerminalToken('');
@@ -162,7 +163,7 @@ export default function App() {
     } finally {
       setBusy(false);
     }
-  }, [apiBase, adminToken]);
+  }, [apiBase, adminToken, loadAccounts]);
 
   useEffect(() => {
     if (!adminToken) return;
