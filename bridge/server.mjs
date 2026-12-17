@@ -1,4 +1,6 @@
 import { createServer } from 'node:http';
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 
@@ -362,6 +364,8 @@ export function readBridgeRuntimeConfig(env = process.env) {
 }
 
 if (import.meta.url === new URL(process.argv[1] ?? '', 'file://').href) {
+  const envPath = fileURLToPath(new URL('../.env', import.meta.url));
+  if (existsSync(envPath)) process.loadEnvFile(envPath);
   const config = readBridgeRuntimeConfig();
   const bridge = createBridge(config);
   bridge.server.listen(config.port, config.host, () => {
