@@ -260,7 +260,7 @@ export default function App() {
               <p>Copy this into the protected EA input on the intended MT5 demo terminal. It is shown only now and is not stored by the dashboard or main API.</p>
               <textarea rows={3} readOnly value={issuedTerminalToken} onFocus={event => event.currentTarget.select()} />
               <button type="button" className="refreshButton" onClick={() => void navigator.clipboard.writeText(issuedTerminalToken)}>COPY TOKEN</button>
-              <small>Keep this token private. If lost, rotate the terminal token before configuring the EA.</small>
+              <small>Keep this token private. If lost, stop before configuring the EA; use the authenticated token-rotation route rather than trying to re-enroll the same terminal ID.</small>
             </div>}
           </section>
 
