@@ -21,25 +21,36 @@ const defaults = {
 
 try {
   let existing = '';
-  try { existing = await readFile(envPath, 'utf8'); } catch (error) {
+  try {
+    existing = await readFile(envPath, 'utf8');
+  } catch (error) {
     if (!error || error.code !== 'ENOENT') throw error;
   }
-  const existingKeys = new Set(existing.split(/\\r?\\n/).map(line => line.match(/^([A-Z0-9_]+)=/)?.[1]).filter(Boolean));
+
+  const existingKeys = new Set(
+    existing.split(/\r?\n/).map(line => line.match(/^([A-Z0-9_]+)=/)?.[1]).filter(Boolean),
+  );
   const additions = Object.entries(defaults).filter(([key]) => !existingKeys.has(key));
   const next = existing
-    ? existing.trimEnd() + (additions.length ? '\\n' + additions.map(([key,value]) => `${key}=${value}`).join('\\n') + '\\n' : '')
-    : ['# Local-only secrets. This file is git-ignored; never commit or share it.', ...Object.entries(defaults).map(([key,value]) => `${key}=${value}`), ''].join('\\n');
+    ? existing.trimEnd() + (additions.length ? '\n' + additions.map(pair => pair[0] + '=' + pair[1]).join('\n') + '\n' : '')
+    : [
+        '# Local-only secrets. This file is git-ignored; never commit or share it.',
+        ...Object.entries(defaults).map(pair => pair[0] + '=' + pair[1]),
+        '',
+      ].join('\n');
+
   if (!existing || additions.length) {
     await writeFile(envPath, next, { encoding: 'utf8', mode: 0o600 });
     process.stdout.write(existing
-      ? 'Added missing local settings; all existing credentials were preserved.\\n'
-      : 'Created .env with separate random webhook, admin and bridge secrets.\\n');
+      ? 'Added missing local settings; all existing credentials were preserved.\n'
+      : 'Created .env with separate random webhook, admin and bridge secrets.\n');
   } else {
-    process.stdout.write('.env already has all required local settings; left it unchanged.\\n');
+    process.stdout.write('.env already has all required local settings; left it unchanged.\n');
   }
+
   await chmod(envPath, 0o600);
-  process.stdout.write('Secret values were not printed. Copy the admin token using the README command.\\n');
+  process.stdout.write('Secret values were not printed. Copy the admin token using the README command.\n');
 } catch (error) {
-  process.stderr.write(`Could not prepare local .env: ${error instanceof Error ? error.message : 'unknown error'}\\n`);
+  process.stderr.write('Could not prepare local .env: ' + (error instanceof Error ? error.message : 'unknown error') + '\n');
   process.exitCode = 1;
 }
