@@ -92,6 +92,11 @@ test('admin can rotate a terminal token and the previous token is revoked', asyn
   const heartbeat = { reportedAt: new Date().toISOString(), terminalConnected: true, tradingAllowed: false, eaVersion: '0.1.0' };
   const terminalPath = `/v1/terminals/${identity.terminalId}/heartbeat`;
   assert.equal((await request(terminalPath, { method: 'POST', token: oldToken, body: heartbeat })).status, 401);
+  const inventoryAfterRotation = await request('/v1/admin/terminals', { token: ADMIN });
+  const terminalAfterRotation = (await inventoryAfterRotation.json()).terminals[0];
+  assert.equal(terminalAfterRotation.terminalConnected, false);
+  assert.equal(terminalAfterRotation.lastSeenAt, null);
+  assert.equal(terminalAfterRotation.lastSnapshotAt, null);
   assert.equal((await request(terminalPath, { method: 'POST', token: newToken, body: heartbeat })).status, 200);
 });
 
