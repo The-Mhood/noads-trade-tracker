@@ -34,8 +34,9 @@ function fixture() {
 function provider(overrides = {}) {
   const methods = ['provision','start','stop','restart','health','installAgent',
     'injectSecret','collectDiagnostics','destroy'];
-  return Object.fromEntries(methods.map(method => [method, async () => ({ accepted: true })]
-    .map(([name, fn]) => [name, overrides[name] ?? fn])));
+  return Object.fromEntries(methods.map(method => [
+    method, overrides[method] ?? (async () => ({ accepted: true })),
+  ]));
 }
 
 test('worker provisions through provider and injects credential only in the vault callback', async () => {
