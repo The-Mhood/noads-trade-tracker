@@ -94,8 +94,9 @@ MetaTrader's official documentation describes 24/7 automated trading as requirin
 - Acceptance: customer can connect only their own account; credentials never appear in API responses, browser storage, logs or audit payloads; disconnect/revoke prevents further runtime access; an account is not marked online until broker login and fresh snapshot are verified.
 
 ### Batch 3 — NoAds-managed MT5 runtime orchestration
-**First provider-neutral lifecycle slice implemented on 2026-12-18; provider adapter and hosted runtime remain outstanding.**
+**Provider-neutral lifecycle registry and durable task queue implemented on 2026-12-18; provider adapter and hosted runtime remain outstanding.**
 - Persist tenant/account-bound runtime identities and lifecycle state with one active runtime per account.
+- Atomically enqueue provisioning tasks; process allowlisted operations through durable expiring leases, fencing tokens, bounded retries and cancellation on account revocation.
 - Enforce legal lifecycle transitions and optimistic state checks; an account cannot be marked online without matching broker login/server, connected broker state, and fresh heartbeat plus account snapshot.
 - Fence the runtime immediately when its customer broker account is revoked.
 - Define a provider-neutral runtime provider contract: provision, start, stop, restart, health, attach/update EA, inject secret, collect diagnostics and destroy.
