@@ -68,7 +68,7 @@ test('inventory reconciliation distinguishes persisted matches, identity conflic
     provider: { listManagedResources: async () => [
       item(runtime.id, task.id),
       item(runtime.id, task.id, { providerInstanceId: 'different-vm' }),
-      item(unknownRuntime, unknownTask),
+      item(unknownRuntime, unknownTask, { providerInstanceId: 'orphan-vm' }),
     ] },
   });
   assert.deepEqual(report.resources.map(resource => resource.classification), [
