@@ -2,8 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import {
-  assertRuntimeProvider, blockManagedRuntimeForAccount, getManagedRuntime, initializeManagedRuntimeRegistry,
-  listManagedRuntimes, requestManagedRuntime, RuntimeError, transitionManagedRuntime,
+  assertRuntimeProvider, blockManagedRuntimeForAccount, claimManagedRuntimeTask,
+  completeManagedRuntimeTask, failManagedRuntimeTask, getManagedRuntime,
+  initializeManagedRuntimeRegistry, listManagedRuntimeTasks, listManagedRuntimes,
+  requestManagedRuntime, RuntimeError, transitionManagedRuntime,
 } from './managedRuntime.mjs';
 
 const NOW = Date.parse('2026-12-18T10:00:00.000Z');
@@ -35,6 +37,61 @@ test('runtime request is tenant-bound and idempotent per active broker account',
   assert.equal(listManagedRuntimes(db, { tenantId: 'tenant_a' }).length, 1);
   assert.equal(listManagedRuntimes(db, { tenantId: 'tenant_b' }).length, 0);
   assert.equal(getManagedRuntime(db, { tenantId: 'tenant_b', runtimeId: first.id }), null);
+  db.close();
+});
+
+test('runtime request atomically queues one tenant-scoped provisioning task', () => {
+  const db = fixture();
+  const runtime = requestManagedRuntime(db, { tenantId: 'tenant_a', accountId: 'account_a', now: NOW });
+  const tasks = listManagedRuntimeTasks(db, { tenantId: 'tenant_a', runtimeId: runtime.id });
+  assert.equal(tasks.length, 1);
+  assert.equal(tasks[0].action, 'provision');
+  assert.equal(tasks[0].status, 'queued');
+  assert.equal(listManagedRuntimeTasks(db, { tenantId: 'tenant_b', runtimeId: runtime.id }).length, 0);
+  requestManagedRuntime(db, { tenantId: 'tenant_a', accountId: 'account_a', now: NOW + 1000 });
+  assert.equal(listManagedRuntimeTasks(db, { tenantId: 'tenant_a', runtimeId: runtime.id }).length, 1);
+  db.close();
+});
+
+test('runtime task leases are exclusive, expire safely and fence stale workers', () => {
+  const db = fixture();
+  const runtime = requestManagedRuntime(db, { tenantId: 'tenant_a', accountId: 'account_a', now: NOW });
+  const first = claimManagedRuntimeTask(db, { workerId: 'worker-a', now: NOW, leaseMs: 1000 });
+  assert.equal(first.runtimeId, runtime.id);
+  assert.equal(first.action, 'provision');
+  assert.equal(claimManagedRuntimeTask(db, { workerId: 'worker-b', now: NOW + 500 }), null);
+  const second = claimManagedRuntimeTask(db, { workerId: 'worker-b', now: NOW + 1000 });
+  assert.notEqual(second.leaseToken, first.leaseToken);
+  assert.throws(() => completeManagedRuntimeTask(db, {
+    taskId: first.id, leaseToken: first.leaseToken, now: NOW + 1100,
+  }), error => error.code === 'runtime_task_lease_lost');
+  const done = completeManagedRuntimeTask(db, {
+    taskId: second.id, leaseToken: second.leaseToken, now: NOW + 1100,
+  });
+  assert.equal(done.status, 'succeeded');
+  db.close();
+});
+
+test('runtime task failures retry with bounded attempts then become terminal', () => {
+  const db = fixture();
+  const runtime = requestManagedRuntime(db, { tenantId: 'tenant_a', accountId: 'account_a', now: NOW });
+  let task = claimManagedRuntimeTask(db, { workerId: 'worker-a', now: NOW });
+  task = failManagedRuntimeTask(db, {
+    taskId: task.id, leaseToken: task.leaseToken, errorCode: 'provider_unavailable',
+    retryDelayMs: 1000, now: NOW,
+  });
+  assert.equal(task.status, 'queued');
+  assert.equal(claimManagedRuntimeTask(db, { workerId: 'worker-a', now: NOW + 500 }), null);
+  for (let attempt = 2; attempt <= 5; attempt += 1) {
+    const claimed = claimManagedRuntimeTask(db, { workerId: 'worker-a', now: NOW + attempt * 1000 });
+    assert.ok(claimed);
+    task = failManagedRuntimeTask(db, {
+      taskId: claimed.id, leaseToken: claimed.leaseToken, errorCode: 'provider_unavailable',
+      retryDelayMs: 0, now: NOW + attempt * 1000,
+    });
+  }
+  assert.equal(task.status, 'failed');
+  assert.equal(task.attemptCount, 5);
   db.close();
 });
 
