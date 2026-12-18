@@ -12,15 +12,14 @@ test('worker service polls serially, counts outcomes, and exits on abort', async
     db: {}, provider: {}, workerId: 'service-worker', signal: controller.signal,
     execute: async args => {
       seen.push(args.workerId);
-      const status = statuses.shift() ?? 'idle';
-      if (seen.length === 5) controller.abort();
-      return { status };
+      return { status: statuses.shift() ?? 'idle' };
     },
+    wait: async (_delay, signal) => { assert.equal(signal, controller.signal); controller.abort(); },
     wait: async (_delay, signal) => { assert.equal(signal, controller.signal); controller.abort(); },
   });
   assert.equal(seen.length, 4);
   assert.deepEqual(summary, {
-    executed: 3, succeeded: 1, failed: 1, fenced: 1, idlePolls: 0, loopErrors: 0,
+    executed: 3, succeeded: 1, failed: 1, fenced: 1, idlePolls: 1, loopErrors: 0,
   });
 });
 
