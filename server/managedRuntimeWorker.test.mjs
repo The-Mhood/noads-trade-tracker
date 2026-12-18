@@ -32,12 +32,13 @@ function fixture() {
 }
 
 function provider(overrides = {}) {
-  const methods = ['provision','start','stop','restart','health','installAgent',
+  const methods = ['provision','findProvisionedResource','start','stop','restart','health','installAgent',
     'injectSecret','collectDiagnostics','destroy'];
   return Object.fromEntries(methods.map(method => [
     method, overrides[method] ?? (method === 'provision'
       ? (async () => ({ provider: 'synthetic', providerInstanceId: 'default-instance', region: 'test-region' }))
-      : (async () => ({ accepted: true }))),
+      : method === 'findProvisionedResource' ? (async () => null)
+        : (async () => ({ accepted: true })),
   ]));
 }
 
@@ -261,6 +262,64 @@ test('provision result rejects unknown fields and never persists provider-suppli
   assert.equal(result.errorCode, 'invalid_provider_provision_result');
   const row = db.prepare('SELECT provider, provider_instance_id FROM managed_runtimes WHERE id=?').get(runtime.id);
   assert.equal(row.provider, null);
+  assert.equal(row.provider_instance_id, null);
+  db.close();
+});
+
+
+test('provision recovers an existing provider resource before attempting create', async () => {
+  const { db, runtime } = fixture();
+  let lookups = 0;
+  let creates = 0;
+  let injected = 0;
+  const fake = provider({
+    findProvisionedResource: async ({ operation, assertActive }) => {
+      lookups += 1;
+      assert.equal(operation.idempotencyKey, `noads:${runtime.id}:${db.prepare('SELECT id FROM managed_runtime_tasks').get().id}`);
+      assert.equal(operation.resourceTags.managedBy, 'noads');
+      assertActive();
+      return { provider: 'synthetic', providerInstanceId: 'recovered-instance', region: 'test-region' };
+    },
+    provision: async () => { creates += 1; throw new Error('must not create duplicate'); },
+    injectSecret: async ({ runtime: supplied, provisioned, assertActive }) => {
+      injected += 1;
+      assert.equal(supplied.providerInstanceId, 'recovered-instance');
+      assert.equal(provisioned.providerInstanceId, 'recovered-instance');
+      assertActive();
+    },
+  });
+  const result = await runNextManagedRuntimeTask({
+    db, provider: fake, workerId: 'recovery-worker', credentialKey: KEY,
+    now: () => NOW + 100,
+  });
+  assert.equal(result.status, 'succeeded');
+  assert.equal(lookups, 1);
+  assert.equal(creates, 0);
+  assert.equal(injected, 1);
+  const row = db.prepare('SELECT provider, provider_instance_id FROM managed_runtimes WHERE id=?').get(runtime.id);
+  assert.equal(row.provider, 'synthetic');
+  assert.equal(row.provider_instance_id, 'recovered-instance');
+  db.close();
+});
+
+test('provision fails closed when provider recovery returns an invalid resource identity', async () => {
+  const { db, runtime } = fixture();
+  let creates = 0;
+  const fake = provider({
+    findProvisionedResource: async () => ({
+      provider: 'synthetic', providerInstanceId: 'someone-elses-instance',
+      tenantId: 'tenant_b',
+    }),
+    provision: async () => { creates += 1; },
+  });
+  const result = await runNextManagedRuntimeTask({
+    db, provider: fake, workerId: 'recovery-worker', credentialKey: KEY,
+    now: () => NOW + 100,
+  });
+  assert.equal(result.status, 'queued');
+  assert.equal(result.errorCode, 'invalid_provider_provision_result');
+  assert.equal(creates, 0);
+  const row = db.prepare('SELECT provider_instance_id FROM managed_runtimes WHERE id=?').get(runtime.id);
   assert.equal(row.provider_instance_id, null);
   db.close();
 });
