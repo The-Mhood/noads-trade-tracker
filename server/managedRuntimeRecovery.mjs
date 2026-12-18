@@ -191,6 +191,14 @@ export function queueManagedRuntimeHealthCheck({
     throw error;
   }
 
+  if (!before.revoked_at) {
+    const activeHealth = db.prepare(`SELECT id, action, status, attempt_count
+      FROM managed_runtime_tasks
+      WHERE runtime_id = ? AND action = 'health' AND status IN ('queued', 'leased')
+      ORDER BY created_at, id LIMIT 1`).get(runtimeId);
+    if (activeHealth) return recoveryTaskResult(activeHealth, 'already_active');
+  }
+
   const plan = planManagedRuntimeRecovery({
     db, now, heartbeatMaxAgeMs, snapshotMaxAgeMs, provisioningStaleMs,
   }).plans.find(item => item.runtimeId === runtimeId);
