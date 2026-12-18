@@ -133,8 +133,15 @@ test('provider lifecycle operations receive safe runtime context and an active f
     .run(new Date(NOW).toISOString(), runtime.id);
   const calls = [];
   const fake = provider(Object.fromEntries([
-    ['start', async ({ runtime: supplied, assertActive }) => {
+    ['start', async ({ runtime: supplied, operation, assertActive }) => {
       assert.equal(supplied.id, runtime.id); assert.equal('password' in supplied, false);
+      assert.equal(Object.isFrozen(supplied), true);
+      assert.throws(() => { supplied.state = 'destroyed'; }, TypeError);
+      assert.equal(supplied.state, 'online');
+      assert.equal(Object.isFrozen(operation), true);
+      assert.equal(Object.isFrozen(operation.resourceTags), true);
+      assert.throws(() => { operation.resourceTags.runtimeId = 'other-runtime'; }, TypeError);
+      assert.equal(operation.resourceTags.runtimeId, runtime.id);
       assertActive(); calls.push('start');
     }],
     ['restart', async ({ assertActive }) => { assertActive(); calls.push('restart'); }],
