@@ -125,3 +125,10 @@ The worker integration suite now exercises the provider boundary using a synthet
 Cleanup is deliberately distinct from execution. A revoked or blocked runtime may run only stop/destroy cleanup tasks; ordinary start, restart, health, installation and diagnostics operations remain fenced. This lets an operator tear down an external resource without reopening broker access. A provider must still call the supplied fence immediately before each remote side effect.
 
 These are contract/integration tests against a synthetic provider, not a real cloud adapter. They do not prove VM isolation, terminal installation, broker authentication, EA behavior or remote cleanup. Those require a separately approved hosted demo spike and security review.
+
+
+## Worker service lifecycle
+
+A reusable polling service now wraps the one-task executor. The host process supplies the database handle, provider implementation, worker identity, credential key and an AbortSignal; the loop executes one task at a time, waits between idle polls, backs off after loop-level failures, and exits gracefully after the current task settles. Error callbacks are isolated so a logging failure cannot terminate the worker. The service deliberately does not construct a database connection or select/load a provider: those are deployment-specific responsibilities and remain disabled until an adapter and hosting decision are approved. An abort request does not forcibly interrupt an in-flight provider call; provider-side fencing remains mandatory.
+
+The service has no standalone production entrypoint yet. It is an embeddable lifecycle primitive tested with injected executor/wait functions, not proof of an always-on deployed worker, durable process supervision, distributed worker coordination beyond database leases, or hosted VM operation.
