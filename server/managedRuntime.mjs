@@ -323,7 +323,7 @@ export function transitionManagedRuntime(db, {
 }
 
 const PROVIDER_METHODS = Object.freeze([
-  'provision', 'start', 'stop', 'restart', 'health',
+  'provision', 'findProvisionedResource', 'start', 'stop', 'restart', 'health',
   'installAgent', 'injectSecret', 'collectDiagnostics', 'destroy',
 ]);
 
