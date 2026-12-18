@@ -85,7 +85,7 @@ MetaTrader's official documentation describes 24/7 automated trading as requirin
 - Acceptance: market and directional pending payloads parse; malformed/missing fields reject; duplicates remain idempotent; order type is visible.
 
 ### Batch 2 — Managed broker-account connection and customer identity
-**Next implementation batch. The existing terminal-enrollment form is only a prototype and is not the final customer flow.**
+**Backend foundation implemented and locally verified on 2026-12-18; customer-facing connection UI and broker login verification remain outstanding.**
 
 - Replace static local admin-token-only customer access with tenant-scoped customer authentication and server-side ownership checks.
 - Build a customer-facing **Connect MT5 Account** flow (broker/server, login, trading credential, account label and account kind).
@@ -94,7 +94,11 @@ MetaTrader's official documentation describes 24/7 automated trading as requirin
 - Acceptance: customer can connect only their own account; credentials never appear in API responses, browser storage, logs or audit payloads; disconnect/revoke prevents further runtime access; an account is not marked online until broker login and fresh snapshot are verified.
 
 ### Batch 3 — NoAds-managed MT5 runtime orchestration
-- Define a provider-neutral runtime orchestrator contract: provision, start, stop, restart, health, attach/update EA, inject secret, collect logs/metrics and destroy.
+**First provider-neutral lifecycle slice implemented on 2026-12-18; provider adapter and hosted runtime remain outstanding.**
+- Persist tenant/account-bound runtime identities and lifecycle state with one active runtime per account.
+- Enforce legal lifecycle transitions and optimistic state checks; an account cannot be marked online without matching broker login/server, connected broker state, and fresh heartbeat plus account snapshot.
+- Fence the runtime immediately when its customer broker account is revoked.
+- Define a provider-neutral runtime provider contract: provision, start, stop, restart, health, attach/update EA, inject secret, collect diagnostics and destroy.
 - Run a technical hosting spike with one demo account: unattended MT5 launch, EA startup, broker login, authenticated heartbeat/snapshot, terminal restart and state reconciliation.
 - Validate isolated data directories/process identities, resource usage, concurrent account instances, crash recovery, credential scrubbing and broker connectivity.
 - Compare host-pool versus VM-per-account deployment, regions near broker infrastructure, provider terms and monthly cost. Select provider only after evidence.
@@ -123,7 +127,7 @@ MetaTrader's official documentation describes 24/7 automated trading as requirin
 
 ## 6. Current verified status and blockers
 
-**Verified locally by the owner on 2026-12-18:** 29 automated tests passed (bridge 12, webhook inbox 9, app/account 5, startup config 3); production TypeScript/Vite build passed.
+**Verified locally by the owner on 2026-12-18:** 33 automated tests passed; production TypeScript/Vite build passed. The first managed-runtime lifecycle slice is covered by new automated tests and is awaiting CI/local verification.
 
 **What that proves:** the current local code parses, tests and builds. It does not prove hosted runtime provisioning, customer broker authentication, public HTTPS, terminal heartbeat from a managed host, risk sizing or order execution.
 
@@ -133,7 +137,7 @@ MetaTrader's official documentation describes 24/7 automated trading as requirin
 
 **Current blockers:**
 - No customer authentication/tenant isolation or secure broker credential vault.
-- No managed runtime orchestrator or selected hosting provider/topology.
+- No hosting provider/topology selected and no provider adapter or hosted runtime deployed. The provider-neutral lifecycle registry and contract are now implemented.
 - No real NoAds-hosted MT5 terminal connected to a demo broker account.
 - No persistent account-settings API/UI or canonical sizing engine.
 - No modify/cancel/replace command path for unfilled pending orders.
