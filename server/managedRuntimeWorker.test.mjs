@@ -128,6 +128,9 @@ test('worker returns idle without claiming work and requires a complete provider
 test('provider lifecycle operations receive safe runtime context and an active fence', async () => {
   const { db, runtime } = fixture();
   db.prepare("UPDATE managed_runtime_tasks SET status='cancelled' WHERE runtime_id=? AND action='provision'").run(runtime.id);
+  db.prepare(`UPDATE managed_runtimes SET state='online', provider='synthetic',
+    provider_instance_id='contract-instance', updated_at=? WHERE id=?`)
+    .run(new Date(NOW).toISOString(), runtime.id);
   const calls = [];
   const fake = provider(Object.fromEntries([
     ['start', async ({ runtime: supplied, assertActive }) => {
@@ -135,7 +138,21 @@ test('provider lifecycle operations receive safe runtime context and an active f
       assertActive(); calls.push('start');
     }],
     ['restart', async ({ assertActive }) => { assertActive(); calls.push('restart'); }],
-    ['health', async ({ assertActive }) => { assertActive(); calls.push('health'); }],
+    ['health', async ({ runtime: supplied, assertActive }) => {
+      assertActive(); calls.push('health');
+      assert.equal(supplied.providerInstanceId, 'contract-instance');
+      const observedAt = new Date(NOW + 102).toISOString();
+      return {
+        terminalReachable: true,
+        brokerLogin: '12345678',
+        brokerServer: 'Broker-Demo',
+        brokerConnected: true,
+        lastHeartbeatAt: observedAt,
+        lastSnapshotAt: observedAt,
+        terminalBuild: 'synthetic-terminal',
+        eaVersion: 'synthetic-ea',
+      };
+    }],
     ['installAgent', async ({ assertActive }) => { assertActive(); calls.push('installAgent'); }],
     ['collectDiagnostics', async ({ assertActive }) => { assertActive(); calls.push('collectDiagnostics'); }],
   ]));
@@ -153,6 +170,142 @@ test('provider lifecycle operations receive safe runtime context and an active f
     assert.equal(result.status, 'succeeded', actions[i]);
   }
   assert.deepEqual(calls, ['start', 'restart', 'health', 'installAgent', 'collectDiagnostics']);
+  db.close();
+});
+
+function prepareHealthTask(db, runtimeId, {
+  state = 'online',
+  providerInstanceId = 'health-instance',
+  taskId = 'health-task',
+} = {}) {
+  db.prepare("UPDATE managed_runtime_tasks SET status='cancelled' WHERE runtime_id=? AND action='provision'")
+    .run(runtimeId);
+  db.prepare(`UPDATE managed_runtimes SET state=?, provider='synthetic',
+    provider_instance_id=?, updated_at=? WHERE id=?`)
+    .run(state, providerInstanceId, new Date(NOW).toISOString(), runtimeId);
+  db.prepare(`INSERT INTO managed_runtime_tasks
+    (id,runtime_id,action,dedupe_key,status,max_attempts,available_at,created_at,updated_at)
+    VALUES (?,?, 'health', ?, 'queued', 3, ?, ?, ?)`)
+    .run(taskId, runtimeId, 'health-dedupe-' + taskId, new Date(NOW).toISOString(),
+      new Date(NOW).toISOString(), new Date(NOW).toISOString());
+  return taskId;
+}
+
+function healthyReport(overrides = {}) {
+  const observedAt = new Date(NOW + 100).toISOString();
+  return {
+    terminalReachable: true,
+    brokerLogin: '12345678',
+    brokerServer: 'Broker-Demo',
+    brokerConnected: true,
+    lastHeartbeatAt: observedAt,
+    lastSnapshotAt: observedAt,
+    terminalBuild: 'synthetic-terminal',
+    eaVersion: 'synthetic-ea',
+    ...overrides,
+  };
+}
+
+test('health task persists a sanitized matching report and refreshes online state under its lease', async () => {
+  const { db, runtime } = fixture();
+  const taskId = prepareHealthTask(db, runtime.id);
+  const fake = provider({
+    health: async ({ assertActive }) => {
+      assertActive();
+      return healthyReport();
+    },
+  });
+  const result = await runNextManagedRuntimeTask({
+    db, provider: fake, workerId: 'health-worker', now: () => NOW + 100,
+  });
+  assert.equal(result.status, 'succeeded');
+  assert.equal(result.action, 'health');
+  const row = db.prepare(`SELECT state, broker_login, broker_server, broker_connected,
+    last_heartbeat_at, last_snapshot_at, terminal_build, ea_version, failure_code
+    FROM managed_runtimes WHERE id=?`).get(runtime.id);
+  assert.equal(row.state, 'online');
+  assert.equal(row.broker_login, '12345678');
+  assert.equal(row.broker_server, 'Broker-Demo');
+  assert.equal(row.broker_connected, 1);
+  assert.equal(row.last_heartbeat_at, new Date(NOW + 100).toISOString());
+  assert.equal(row.last_snapshot_at, new Date(NOW + 100).toISOString());
+  assert.equal(row.terminal_build, 'synthetic-terminal');
+  assert.equal(row.ea_version, 'synthetic-ea');
+  assert.equal(row.failure_code, null);
+  assert.equal(db.prepare('SELECT status FROM managed_runtime_tasks WHERE id=?').get(taskId).status, 'succeeded');
+  db.close();
+});
+
+test('health task with stale snapshots enters reconnecting instead of falsely marking online', async () => {
+  const { db, runtime } = fixture();
+  prepareHealthTask(db, runtime.id, { state: 'disconnected' });
+  const stale = new Date(NOW - 300_000).toISOString();
+  const fake = provider({
+    health: async () => healthyReport({ lastHeartbeatAt: stale, lastSnapshotAt: stale }),
+  });
+  const result = await runNextManagedRuntimeTask({
+    db, provider: fake, workerId: 'health-worker', now: () => NOW + 100,
+  });
+  assert.equal(result.status, 'succeeded');
+  const row = db.prepare('SELECT state, failure_code FROM managed_runtimes WHERE id=?').get(runtime.id);
+  assert.equal(row.state, 'reconnecting');
+  assert.equal(row.failure_code, 'runtime_health_stale');
+  db.close();
+});
+
+test('health task with mismatched broker identity moves runtime to action_required', async () => {
+  const { db, runtime } = fixture();
+  prepareHealthTask(db, runtime.id);
+  const fake = provider({
+    health: async () => healthyReport({ brokerLogin: '99999999' }),
+  });
+  const result = await runNextManagedRuntimeTask({
+    db, provider: fake, workerId: 'health-worker', now: () => NOW + 100,
+  });
+  assert.equal(result.status, 'succeeded');
+  const row = db.prepare('SELECT state, failure_code, broker_login FROM managed_runtimes WHERE id=?').get(runtime.id);
+  assert.equal(row.state, 'action_required');
+  assert.equal(row.failure_code, 'broker_identity_mismatch');
+  assert.equal(row.broker_login, '99999999');
+  db.close();
+});
+
+test('health task with unreachable terminal records disconnected state', async () => {
+  const { db, runtime } = fixture();
+  prepareHealthTask(db, runtime.id);
+  const fake = provider({
+    health: async () => healthyReport({
+      terminalReachable: false, brokerConnected: false,
+      lastHeartbeatAt: null, lastSnapshotAt: null,
+    }),
+  });
+  const result = await runNextManagedRuntimeTask({
+    db, provider: fake, workerId: 'health-worker', now: () => NOW + 100,
+  });
+  assert.equal(result.status, 'succeeded');
+  const row = db.prepare('SELECT state, broker_connected, failure_code FROM managed_runtimes WHERE id=?').get(runtime.id);
+  assert.equal(row.state, 'disconnected');
+  assert.equal(row.broker_connected, 0);
+  assert.equal(row.failure_code, 'provider_reported_disconnected');
+  db.close();
+});
+
+test('health task rejects extra secret fields and leaves runtime health unchanged', async () => {
+  const { db, runtime } = fixture();
+  prepareHealthTask(db, runtime.id);
+  const before = db.prepare('SELECT state, broker_login, last_heartbeat_at FROM managed_runtimes WHERE id=?').get(runtime.id);
+  const fake = provider({
+    health: async () => healthyReport({ password: 'must-not-be-stored' }),
+  });
+  const result = await runNextManagedRuntimeTask({
+    db, provider: fake, workerId: 'health-worker', now: () => NOW + 100, retryDelayMs: 1000,
+  });
+  assert.equal(result.status, 'queued');
+  assert.equal(result.errorCode, 'invalid_runtime_health_report');
+  const after = db.prepare('SELECT state, broker_login, last_heartbeat_at FROM managed_runtimes WHERE id=?').get(runtime.id);
+  assert.deepEqual({ ...after }, { ...before });
+  const task = db.prepare('SELECT last_error_code FROM managed_runtime_tasks WHERE id=?').get('health-task');
+  assert.equal(task.last_error_code, 'invalid_runtime_health_report');
   db.close();
 });
 
