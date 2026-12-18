@@ -131,41 +131,11 @@ export function createApp({ dbPath = './app.sqlite', webhookToken, adminToken, b
         return json(res, 200, { accounts, bridge: 'available' });
       }
 
-      const accountTokenRotation = /^\/v1\/accounts\/([A-Za-z0-9_-]{3,80})\/token\/rotate$/.exec(url.pathname);
-      if (req.method === 'POST' && accountTokenRotation) {
-        if (!sameSecret(bearer(req), adminToken)) return json(res, 401, { error: 'unauthorized' });
-        const terminalId = accountTokenRotation[1];
-        const upstream = await bridgeRequest(`/v1/admin/terminals/${encodeURIComponent(terminalId)}/token/rotate`, { method: 'POST' });
-        if (!upstream.configured) return json(res, 503, { error: 'bridge_not_configured' });
-        if (upstream.unavailable) return json(res, 503, { error: 'bridge_unavailable' });
-        if (upstream.status === 404) return json(res, 404, { error: 'terminal_not_found' });
-        if (!upstream.ok) return json(res, 502, { error: upstream.status === 401 ? 'bridge_auth_failed' : 'bridge_upstream_error' });
-        return json(res, 200, { terminalId: upstream.data.terminalId, terminalToken: upstream.data.terminalToken,
-          status: 'awaiting_terminal', rotatedAt: upstream.data.rotatedAt });
-      }
-
-      if (req.method === 'POST' && url.pathname === '/v1/accounts/enroll') {
-        if (!sameSecret(bearer(req), adminToken)) return json(res, 401, { error: 'unauthorized' });
-        const body = parseObjectBody(await readBody(req));
-        const validTerminalId = typeof body?.terminalId === 'string' && /^[A-Za-z0-9_-]{3,80}$/.test(body.terminalId);
-        const validLogin = typeof body?.login === 'string' && /^[0-9]{1,20}$/.test(body.login);
-        const validServer = typeof body?.server === 'string' && body.server.trim().length > 0 && body.server.length <= 120;
-        const validLabel = typeof body?.label === 'string' && body.label.trim().length > 0 && body.label.trim().length <= 60;
-        const validKind = body?.accountKind === 'demo';
-        if (!validTerminalId || !validLogin || !validServer || !validLabel || !validKind || body?.platform !== 'mt5') {
-          return json(res, 400, { error: 'invalid_account_enrollment' });
-        }
-        const upstream = await bridgeRequest('/v1/enroll', { method: 'POST', body: {
-          terminalId: body.terminalId, login: body.login, server: body.server.trim(), platform: 'mt5',
-        }});
-        if (!upstream.configured) return json(res, 503, { error: 'bridge_not_configured' });
-        if (upstream.unavailable) return json(res, 503, { error: 'bridge_unavailable' });
-        if (upstream.status === 409) return json(res, 409, { error: 'terminal_already_enrolled' });
-        if (!upstream.ok) return json(res, 502, { error: upstream.status === 401 ? 'bridge_auth_failed' : 'bridge_upstream_error' });
-        saveAccountMetadata.run(body.terminalId, body.label.trim(), body.accountKind, new Date(now()).toISOString());
-        // The terminal token is returned exactly once and never persisted by the app API.
-        return json(res, 201, { terminalId: upstream.data.terminalId, terminalToken: upstream.data.terminalToken,
-          createdAt: upstream.data.createdAt, status: 'awaiting_terminal' });
+      // Customer-facing terminal enrollment is retired. Managed runtime provisioning
+      // must mint and retain machine credentials inside the control plane, never in the browser.
+      if (req.method === 'POST' && (url.pathname === '/v1/accounts/enroll'
+        || /^\/v1\/accounts\/[A-Za-z0-9_-]{3,80}\/token\/rotate$/.test(url.pathname))) {
+        return json(res, 410, { error: 'managed_runtime_required' });
       }
 
       const webhookPathPrefix = '/v1/webhooks/tradingview/';
