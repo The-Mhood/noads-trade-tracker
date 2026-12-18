@@ -1,0 +1,100 @@
+# Managed Execution Architecture
+
+This is the binding implementation contract for the owner-confirmed NoAds-managed trading experience. It supersedes customer-owned terminal/VPS instructions in older notes.
+
+See also:
+- [Product implementation roadmap](PRODUCT-IMPLEMENTATION-ROADMAP.md)
+- [Main architecture](ARCHITECTURE.md)
+- [Managed MT5 runtime engineering plan](SELF-HOSTED-MT5-BRIDGE.md)
+
+## Owner-confirmed product behaviour
+
+- Customers access NoAds from a mobile-first website/browser. Native app packaging is a later delivery choice.
+- Customers connect an MT5 broker account once and configure persistent account settings once.
+- TradingView alerts are the external signal source. There is no assumption of TradingView account OAuth or access to arbitrary private drawings.
+- NoAds selects enabled accounts, applies each account's saved risk profile and mapping, and automatically executes validated signals.
+- NoAds operates the MT5 terminal runtime. Customers never need to keep their Mac/PC/phone running, install an EA, configure a VPS or paste an internal terminal token.
+- Account settings can be edited at any time. The original pending-order rule remains: unfilled pending orders are cancelled and replaced using the latest relevant settings only after authoritative cancel/zero-fill confirmation. Fill races/partial fills/uncertainty are reconciled and fenced. Filled trades retain their committed execution/risk snapshot.
+
+## Service boundaries
+
+```text
+Customer web/mobile UI
+  ├─ customer identity/session
+  ├─ broker account connection form
+  ├─ persistent account settings and account selection
+  ├─ TradingView alert setup instructions
+  └─ execution, health and audit views
+
+NoAds control plane
+  ├─ tenant/account authorization
+  ├─ encrypted broker credential vault
+  ├─ TradingView webhook receiver + dedupe
+  ├─ canonical signal validation
+  ├─ per-account symbol mapping and risk/sizing
+  ├─ pending-order revision manager
+  ├─ durable execution command journal
+  └─ runtime orchestrator + health/recovery
+
+NoAds execution plane
+  ├─ managed MT5 terminal instance(s)
+  ├─ internal NoAds EA/bridge agent
+  ├─ authenticated heartbeat/snapshot/poll/ack
+  └─ broker orders, deals, positions and history
+```
+
+The MT5 terminal process must run somewhere continuously. NoAds supplies and operates that environment. A Windows VM/VPS is a possible internal implementation, not a customer requirement. The initial implementation is MT5; MT4 needs a separate compatibility programme.
+
+## Credential and identity contract
+
+- Initial customer connection requires broker/server, account login and trading authentication, unless a specific broker later provides a documented alternate authorization mechanism.
+- Submit credentials only over TLS. Encrypt at rest with a managed key/envelope scheme. Never include plaintext in logs, traces, events, error bodies, API responses, frontend state persistence or source control.
+- Only the provisioning/runtime service can request the credential secret. Prefer short-lived access and an auditable secret-read event.
+- Create a separate internal runtime identity and random terminal token for each connected account/runtime. Token rotation and revocation are service operations; no customer needs to see or copy the token.
+- A database account row or successful credential submission is not a connected state. Require terminal-reported login/server match, connected broker state and sufficiently fresh account snapshot.
+- Every account, secret reference, runtime, command and audit query must be scoped to the owning tenant.
+
+## Runtime contract
+
+A provider-neutral orchestrator must support:
+- provision runtime from account identity and secret reference;
+- install/update terminal and EA version;
+- start/stop/restart and bounded watchdog recovery;
+- inject or rotate runtime-only secret material;
+- report runtime identity, account login/server, terminal build, EA version, algo-trading and broker connection;
+- ingest snapshots, quotes, orders, positions and history with source times and coverage;
+- deprovision and revoke terminal identity securely.
+
+Lifecycle state: `requested → provisioning → logging_in → synchronizing → online`, with `reconnecting`, `action_required`, `disconnected`, `blocked` and `error` as explicit states.
+
+Start with strict account isolation: separate terminal data directory, process/security identity, credential access and command scope per connected account. A hosting spike must compare VM-per-account with an isolated pooled-worker model. Do not assume shared MT5 terminal processes or shared data folders are safe.
+
+A restart does not resume order sends immediately. Reconcile command IDs, broker orders/deals/positions, SL/TP, open exposure and history first. Any UNKNOWN or contradictory state remains fenced.
+
+## Persistent account settings and pending orders
+
+The account settings include enabled/disabled selection, risk percentage, locked/current balance basis, locked reference balance, max lots per trade, max open positions, daily loss ceiling and per-account TradingView-symbol-to-broker-symbol mapping.
+
+One valid TradingView signal fans out to every selected and enabled account, unless the supported instruction explicitly specifies one account. Every account is sized independently using its own broker data and saved policy. No per-trade manual entry in NoAds is required.
+
+When settings change:
+1. Persist a new settings revision.
+2. Identify unfilled managed pending orders whose effective risk or execution parameters are affected.
+3. Serialize a cancel-and-replace workflow per account/setup.
+4. Request cancellation and reconcile broker order/deal/position/history state.
+5. Submit the replacement only after authoritative final cancellation and sufficiently complete evidence of zero fills; calculate it from the newest settings and current broker data.
+6. If a fill races cancellation, any partial fill exists, history is incomplete or results contradict, mark UNKNOWN, retain actual filled exposure, fence unsafe follow-up and reconcile. Never issue a blind replacement.
+7. Once filled, the trade's actual execution and risk snapshot are immutable. Later setting edits affect future trades only.
+
+## Test gates
+
+1. Credential lifecycle and tenant isolation tests (no secret leakage).
+2. Provisioning-state and runtime-orchestrator contract tests.
+3. One real NoAds-hosted demo MT5 terminal, broker login identity check, EA heartbeat and fresh snapshot.
+4. Runtime crash/restart/reconnect with command and exposure reconciliation.
+5. Account settings persistence, per-account sizing and fan-out tests.
+6. Pending cancel/replace race, partial fill and UNKNOWN reconciliation tests.
+7. Guarded demo order placement and broker readback.
+8. Public HTTPS TradingView → NoAds → hosted demo runtime end-to-end test.
+
+Offline tests and a successful local webhook do not establish hosted broker connectivity or trading execution.
