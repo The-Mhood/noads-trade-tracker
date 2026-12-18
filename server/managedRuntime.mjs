@@ -125,6 +125,15 @@ export function listManagedRuntimes(db, { tenantId }) {
     .all(tenantId).map(rowToRuntime);
 }
 
+export function blockManagedRuntimeForAccount(db, { tenantId, accountId, reason = 'account_revoked', now = Date.now() }) {
+  const timestamp = new Date(now).toISOString();
+  const result = db.prepare(`UPDATE managed_runtimes
+    SET state = 'blocked', broker_connected = 0, failure_code = ?, updated_at = ?
+    WHERE tenant_id = ? AND account_id = ? AND state NOT IN ('blocked','stopped','destroyed')`)
+    .run(reason, timestamp, tenantId, accountId);
+  return Number(result.changes);
+}
+
 export function transitionManagedRuntime(db, {
   tenantId, runtimeId, toState, expectedState, metadata = {}, now = Date.now(),
   snapshotMaxAgeMs = 120_000,
@@ -161,10 +170,13 @@ export function transitionManagedRuntime(db, {
     const brokerLogin = updates.broker_login ?? current.brokerLogin;
     const brokerServer = updates.broker_server ?? current.brokerServer;
     const brokerConnected = updates.broker_connected ?? Number(current.brokerConnected);
+    const lastHeartbeatAt = updates.last_heartbeat_at ?? current.lastHeartbeatAt;
     const lastSnapshotAt = updates.last_snapshot_at ?? current.lastSnapshotAt;
+    const heartbeatTime = typeof lastHeartbeatAt === 'string' ? Date.parse(lastHeartbeatAt) : NaN;
     const snapshotTime = typeof lastSnapshotAt === 'string' ? Date.parse(lastSnapshotAt) : NaN;
     if (!account || account.revoked_at || brokerLogin !== account.login || brokerServer !== account.broker_server
-      || brokerConnected !== 1 || !Number.isFinite(snapshotTime) || snapshotTime > now
+      || brokerConnected !== 1 || !Number.isFinite(heartbeatTime) || heartbeatTime > now
+      || now - heartbeatTime > snapshotMaxAgeMs || !Number.isFinite(snapshotTime) || snapshotTime > now
       || now - snapshotTime > snapshotMaxAgeMs) {
       throw new RuntimeError('runtime_online_verification_required', 409);
     }
