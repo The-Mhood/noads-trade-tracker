@@ -51,7 +51,11 @@ function assertTaskFence(db, { task, workerId, now }) {
     error.status = 409;
     throw error;
   }
-  if (current.revoked_at || ['blocked', 'stopping', 'stopped', 'destroyed'].includes(current.runtime_state)) {
+  const cleanupOnly = task.action === 'stop' || task.action === 'destroy';
+  const cleanupState = ['blocked', 'stopping', 'stopped'].includes(current.runtime_state);
+  if (current.runtime_state === 'destroyed'
+    || ((current.revoked_at || cleanupState) && !cleanupOnly)
+    || (current.revoked_at && !['stop', 'destroy'].includes(task.action))) {
     const error = new Error('runtime_execution_fenced');
     error.code = 'runtime_execution_fenced';
     error.status = 409;
