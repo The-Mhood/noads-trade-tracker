@@ -208,6 +208,7 @@ test('internal managed runtime inventory is read-only through the customer API',
   const bridgeBaseUrl = `http://127.0.0.1:${bridge.server.address().port}`;
   const app = createApp({
     dbPath: join(dir, 'app.sqlite'), webhookToken: WEBHOOK, adminToken: ADMIN,
+    customerRegistrationToken: CUSTOMER_REGISTRATION, brokerCredentialsKey: BROKER_KEY,
     bridgeBaseUrl, bridgeEnrollmentToken: bridgeToken, now,
   });
   await new Promise(resolve => app.server.listen(0, '127.0.0.1', resolve));
