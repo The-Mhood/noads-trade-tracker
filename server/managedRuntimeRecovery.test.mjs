@@ -230,7 +230,7 @@ test('exhausted health checks require operator review until the runtime snapshot
   db.prepare('UPDATE managed_runtimes SET last_heartbeat_at = ? WHERE id = ?')
     .run(new Date(NOW - 300_000).toISOString(), runtime.id);
   const row = db.prepare(`SELECT state, provider, provider_instance_id, updated_at,
-    last_heartbeat_at, last_snapshot_at, broker_connected, revoked_at
+    last_heartbeat_at, last_snapshot_at, broker_connected
     FROM managed_runtimes WHERE id=?`).get(runtime.id);
   const fingerprint = JSON.stringify([
     row.state, row.provider, row.provider_instance_id, row.updated_at,
