@@ -52,6 +52,8 @@ jobs:
           node --check server/credentialVault.test.mjs
           node --check server/managedRuntime.mjs
           node --check server/managedRuntime.test.mjs
+          node --check server/managedRuntimeWorker.mjs
+          node --check server/managedRuntimeWorker.test.mjs
           node --check scripts/setup-local-env.mjs
           node --check bridge/server.mjs
           node --check bridge/server.test.mjs
