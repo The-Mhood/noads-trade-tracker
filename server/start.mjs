@@ -21,6 +21,8 @@ export function readConfig(env = process.env) {
   const host = env.HOST === undefined ? '127.0.0.1' : env.HOST;
   if (typeof host !== 'string' || host.length === 0 || host.length > 255) throw new Error('HOST must be a non-empty hostname');
   const customerRegistrationToken = env.CUSTOMER_REGISTRATION_TOKEN;
+  const brokerCredentialsKey = env.BROKER_CREDENTIALS_KEY;
+  if (typeof brokerCredentialsKey !== 'string' || !/^[a-f0-9]{64}$/i.test(brokerCredentialsKey)) throw new Error('BROKER_CREDENTIALS_KEY must be 64 hexadecimal characters (32 bytes)');
   if (customerRegistrationToken !== undefined && (typeof customerRegistrationToken !== 'string' || customerRegistrationToken.length < 32)) {
     throw new Error('CUSTOMER_REGISTRATION_TOKEN must be at least 32 characters when configured');
   }
@@ -38,7 +40,7 @@ export function readConfig(env = process.env) {
   const bridgeEnrollmentToken = env.BRIDGE_ENROLLMENT_TOKEN;
   const dbPath = env.APP_DB_PATH === undefined ? './app.sqlite' : env.APP_DB_PATH;
   if (typeof dbPath !== 'string' || dbPath.length === 0) throw new Error('APP_DB_PATH must be a non-empty path');
-  return { webhookToken, adminToken, customerRegistrationToken, appOrigins, port, host, dbPath, bridgeBaseUrl, bridgeEnrollmentToken };
+  return { webhookToken, adminToken, customerRegistrationToken, brokerCredentialsKey, appOrigins, port, host, dbPath, bridgeBaseUrl, bridgeEnrollmentToken };
 }
 
 export async function start(env = process.env) {

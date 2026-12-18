@@ -8,6 +8,7 @@ const generated = {
   ADMIN_TOKEN: randomBytes(32).toString('hex'),
   BRIDGE_ENROLLMENT_TOKEN: randomBytes(32).toString('hex'),
   CUSTOMER_REGISTRATION_TOKEN: randomBytes(32).toString('hex'),
+  BROKER_CREDENTIALS_KEY: randomBytes(32).toString('hex'),
 };
 const defaults = {
   ...generated,

@@ -5,13 +5,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from './app.mjs';
 import { createBridge } from '../bridge/server.mjs';
+import { decryptCredential } from './credentialVault.mjs';
 
 const WEBHOOK = 'test-webhook-token-that-is-at-least-32-chars';
 const ADMIN = 'test-admin-token-that-is-at-least-32-characters';
 const CUSTOMER_REGISTRATION = 'test-customer-registration-token-at-least-32-chars';
+const BROKER_KEY = 'b'.repeat(64);
 async function fixture(t) {
   const dir = await mkdtemp(join(tmpdir(), 'noads-app-test-'));
-  const app = createApp({ dbPath: join(dir, 'app.sqlite'), webhookToken: WEBHOOK, adminToken: ADMIN, customerRegistrationToken: CUSTOMER_REGISTRATION, now: () => 1760000000000 });
+  const app = createApp({ dbPath: join(dir, 'app.sqlite'), webhookToken: WEBHOOK, adminToken: ADMIN, customerRegistrationToken: CUSTOMER_REGISTRATION, brokerCredentialsKey: BROKER_KEY, now: () => 1760000000000 });
   await new Promise(resolve => app.server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${app.server.address().port}`;
   t.after(async () => { await app.close(); await rm(dir, { recursive: true, force: true }); });
@@ -95,6 +97,52 @@ test('customer registration is gated by an invite token and valid browser origin
     method: 'POST', origin: 'http://127.0.0.1:5173', registrationToken: CUSTOMER_REGISTRATION,
     body: { ...body, password: 'short' },
   })).status, 400);
+});
+
+test('customer broker accounts are encrypted, tenant-isolated, and revocable', async t => {
+  const { request, app } = await fixture(t);
+  const origin = 'http://127.0.0.1:5173';
+  async function register(email, tenantName) {
+    const response = await request('/v1/auth/register', { method: 'POST', origin,
+      registrationToken: CUSTOMER_REGISTRATION,
+      body: { email, password: 'a-long-test-password-123', tenantName } });
+    assert.equal(response.status, 201);
+    return { data: await response.json(), cookie: response.headers.get('set-cookie').split(';')[0] };
+  }
+  const first = await register('first@example.com', 'First tenant');
+  const second = await register('second@example.com', 'Second tenant');
+  const create = await request('/v1/customer/accounts', { method: 'POST', origin, cookie: first.cookie,
+    body: { label: 'Primary demo', accountKind: 'demo', brokerServer: 'Broker-Demo', login: '12345678', password: 'synthetic-broker-password' } });
+  assert.equal(create.status, 201);
+  const created = await create.json();
+  assert.equal(created.account.status, 'credentials_saved');
+  assert.equal(JSON.stringify(created).includes('synthetic-broker-password'), false);
+  const stored = app.db.prepare('SELECT * FROM customer_broker_accounts WHERE id = ?').get(created.account.id);
+  assert.notEqual(stored.credential_ciphertext, 'synthetic-broker-password');
+  assert.equal(stored.tenant_id, first.data.tenant.id);
+  assert.equal(stored.credential_version, 1);
+  assert.equal(decryptCredential(BROKER_KEY, { version: 1, nonce: stored.credential_nonce, ciphertext: stored.credential_ciphertext, tag: stored.credential_tag }, { tenantId: first.data.tenant.id, accountId: created.account.id }), 'synthetic-broker-password');
+  assert.throws(() => decryptCredential(BROKER_KEY, { version: 1, nonce: stored.credential_nonce, ciphertext: stored.credential_ciphertext, tag: stored.credential_tag }, { tenantId: second.data.tenant.id, accountId: created.account.id }));
+  assert.equal(JSON.stringify(stored).includes('synthetic-broker-password'), false);
+  const ownList = await request('/v1/customer/accounts', { cookie: first.cookie });
+  assert.equal((await ownList.json()).accounts.length, 1);
+  const otherList = await request('/v1/customer/accounts', { cookie: second.cookie });
+  assert.equal((await otherList.json()).accounts.length, 0);
+  const crossTenantDelete = await request('/v1/customer/accounts/' + created.account.id, { method: 'DELETE', origin, cookie: second.cookie });
+  assert.equal(crossTenantDelete.status, 404);
+  const revoked = await request('/v1/customer/accounts/' + created.account.id, { method: 'DELETE', origin, cookie: first.cookie });
+  assert.equal(revoked.status, 200);
+  const after = app.db.prepare('SELECT revoked_at, credential_nonce, credential_ciphertext, credential_tag FROM customer_broker_accounts WHERE id = ?').get(created.account.id);
+  assert.ok(after.revoked_at);
+  assert.equal(after.credential_nonce, null);
+  assert.equal(after.credential_ciphertext, null);
+  assert.equal(after.credential_tag, null);
+});
+
+test('customer broker account mutations require an allowed origin and session', async t => {
+  const { request } = await fixture(t);
+  assert.equal((await request('/v1/customer/accounts', { method: 'POST', origin: 'https://attacker.example', body: {} })).status, 403);
+  assert.equal((await request('/v1/customer/accounts', { method: 'POST', origin: 'http://127.0.0.1:5173', body: {} })).status, 401);
 });
 
 test('health reports service without secrets', async t => {

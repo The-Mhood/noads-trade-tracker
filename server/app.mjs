@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { createHash, timingSafeEqual, randomUUID } from 'node:crypto';
 import { initializeSignalInbox, receiveTradingViewAlert } from './pipeline/inputs/alertInbox.mjs';
+import { initializeCredentialVault, encryptCredential, decryptCredential } from './credentialVault.mjs';
 import {
   clearCustomerSessionCookie,
   createCustomerSession,
@@ -38,12 +39,14 @@ async function readBody(req) {
   return Buffer.concat(chunks).toString('utf8');
 }
 
-export function createApp({ dbPath = './app.sqlite', webhookToken, adminToken, customerRegistrationToken, appOrigins = ['http://127.0.0.1:5173', 'http://localhost:5173'], bridgeBaseUrl = 'http://127.0.0.1:8788', bridgeEnrollmentToken, fetchImpl = globalThis.fetch, now = () => Date.now() } = {}) {
+export function createApp({ dbPath = './app.sqlite', webhookToken, adminToken, customerRegistrationToken, appOrigins = ['http://127.0.0.1:5173', 'http://localhost:5173'], bridgeBaseUrl = 'http://127.0.0.1:8788', bridgeEnrollmentToken, brokerCredentialsKey, fetchImpl = globalThis.fetch, now = () => Date.now() } = {}) {
   if (!webhookToken || webhookToken.length < 32) throw new Error('WEBHOOK_TOKEN must be at least 32 characters');
   if (!adminToken || adminToken.length < 32) throw new Error('ADMIN_TOKEN must be at least 32 characters');
   const db = new DatabaseSync(dbPath);
   initializeSignalInbox(db);
   initializeCustomerIdentity(db);
+  initializeCredentialVault(db);
+  if (!brokerCredentialsKey) throw new Error('BROKER_CREDENTIALS_KEY must be configured');
   const allowedAppOrigins = new Set(appOrigins);
   db.exec(`
     CREATE TABLE IF NOT EXISTS signal_audit_events (
@@ -93,7 +96,8 @@ export function createApp({ dbPath = './app.sqlite', webhookToken, adminToken, c
       if (req.method === 'GET' && url.pathname === '/health') return json(res, 200, { status: 'ok', service: 'noads-trade-tracker-api', time: new Date(now()).toISOString() });
       const authPath = url.pathname;
       const isAuthMutation = req.method === 'POST'
-        && ['/v1/auth/register', '/v1/auth/login', '/v1/auth/logout'].includes(authPath);
+        && ['/v1/auth/register', '/v1/auth/login', '/v1/auth/logout', '/v1/customer/accounts'].includes(authPath)
+        || req.method === 'DELETE' && /^\/v1\/customer\/accounts\/[a-f0-9-]{36}$/.test(authPath);
       if (isAuthMutation && !allowedAppOrigins.has(req.headers.origin)) {
         return json(res, 403, { error: 'origin_not_allowed' });
       }
@@ -164,6 +168,57 @@ export function createApp({ dbPath = './app.sqlite', webhookToken, adminToken, c
           tenant,
           expiresAt: session.expiresAt,
         });
+      }
+
+      if (req.method === 'POST' && authPath === '/v1/customer/accounts') {
+        const session = findCustomerSession(db, readSessionCookie(req.headers.cookie), now());
+        if (!session) return json(res, 401, { error: 'unauthorized' });
+        const body = parseObjectBody(await readBody(req));
+        if (!body) return json(res, 400, { error: 'invalid_request_body' });
+        const label = typeof body.label === 'string' ? body.label.trim() : '';
+        const brokerServer = typeof body.brokerServer === 'string' ? body.brokerServer.trim() : '';
+        const login = typeof body.login === 'string' ? body.login.trim() : '';
+        const password = typeof body.password === 'string' ? body.password : '';
+        const accountKind = body.accountKind;
+        if (!label || label.length > 80 || /[\\u0000-\\u001f]/.test(label)
+          || !brokerServer || brokerServer.length > 160 || /[\\u0000-\\u001f]/.test(brokerServer)
+          || !/^[0-9]{1,20}$/.test(login) || !password || Buffer.byteLength(password, 'utf8') > 1024
+          || !['demo', 'propfirm', 'live'].includes(accountKind)) {
+          return json(res, 400, { error: 'invalid_account_details' });
+        }
+        const id = randomUUID();
+        const encrypted = encryptCredential(brokerCredentialsKey, password, { tenantId: session.tenant.id, accountId: id });
+        db.prepare(`INSERT INTO customer_broker_accounts
+          (id, tenant_id, label, account_kind, broker_server, login, platform, credential_version, credential_nonce, credential_ciphertext, credential_tag, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, 'mt5', 1, ?, ?, ?, ?)`)
+          .run(id, session.tenant.id, label, accountKind, brokerServer, login,
+            encrypted.nonce, encrypted.ciphertext, encrypted.tag, new Date(now()).toISOString());
+        return json(res, 201, { account: { id, label, accountKind, brokerServer, login, platform: 'mt5', status: 'credentials_saved', createdAt: new Date(now()).toISOString() } });
+      }
+
+      if (req.method === 'GET' && authPath === '/v1/customer/accounts') {
+        const session = findCustomerSession(db, readSessionCookie(req.headers.cookie), now());
+        if (!session) return json(res, 401, { error: 'unauthorized' });
+        const accounts = db.prepare(`SELECT id, label, account_kind, broker_server, login, platform, created_at, revoked_at
+          FROM customer_broker_accounts WHERE tenant_id = ? ORDER BY created_at DESC`).all(session.tenant.id);
+        return json(res, 200, { accounts: accounts.map(account => ({
+          id: account.id, label: account.label, accountKind: account.account_kind,
+          brokerServer: account.broker_server, login: account.login, platform: account.platform,
+          status: account.revoked_at ? 'revoked' : 'credentials_saved', createdAt: account.created_at,
+          revokedAt: account.revoked_at,
+        })) });
+      }
+
+      const customerAccountDelete = /^\\/v1\\/customer\\/accounts\\/([a-f0-9-]{36})$/.exec(authPath);
+      if (req.method === 'DELETE' && customerAccountDelete) {
+        const session = findCustomerSession(db, readSessionCookie(req.headers.cookie), now());
+        if (!session) return json(res, 401, { error: 'unauthorized' });
+        const result = db.prepare(`UPDATE customer_broker_accounts
+          SET revoked_at = ?, credential_nonce = NULL, credential_ciphertext = NULL, credential_tag = NULL
+          WHERE id = ? AND tenant_id = ? AND revoked_at IS NULL`)
+          .run(new Date(now()).toISOString(), customerAccountDelete[1], session.tenant.id);
+        if (!result.changes) return json(res, 404, { error: 'account_not_found' });
+        return json(res, 200, { revoked: true });
       }
 
       if (req.method === 'GET' && authPath === '/v1/auth/session') {

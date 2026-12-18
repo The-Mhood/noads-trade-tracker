@@ -59,7 +59,7 @@ Open the URL Vite prints (default `http://127.0.0.1:5173`), paste the copied adm
 
 The customer identity API is available for controlled beta testing; the dashboard still uses its existing local developer API connection and has not yet been switched to customer sign-in.
 
-The local setup command adds a private CUSTOMER_REGISTRATION_TOKEN to .env without replacing existing secrets. Registration is disabled when this setting is absent. Treat the token as an invite gate and do not put it in frontend code or source control. Registration creates a tenant owner and starts an HttpOnly, Secure, SameSite=Strict server-side session. Only a SHA-256 hash of the session token is stored in SQLite. Passwords are stored as scrypt hashes. Login and registration mutations require an allowed Origin from APP_ORIGINS.
+The local setup command adds a private CUSTOMER_REGISTRATION_TOKEN and a 32-byte BROKER_CREDENTIALS_KEY to .env without replacing existing secrets. Back up the encryption key securely: losing it makes stored broker credentials unrecoverable. Registration is disabled when this setting is absent. Treat the token as an invite gate and do not put it in frontend code or source control. Registration creates a tenant owner and starts an HttpOnly, Secure, SameSite=Strict server-side session. Only a SHA-256 hash of the session token is stored in SQLite. Passwords are stored as scrypt hashes. Login and registration mutations require an allowed Origin from APP_ORIGINS.
 
 Customer endpoints:
 - POST /v1/auth/register — requires Origin, X-Customer-Registration-Token, email, password (12+ characters), and tenantName.
@@ -67,7 +67,7 @@ Customer endpoints:
 - GET /v1/auth/session — returns the current user and tenant for the session cookie.
 - POST /v1/auth/logout — requires Origin and revokes the current session.
 
-This slice establishes identity and tenant IDs only. It does not yet expose broker credentials, enable MT5 enrollment, or make any account appear connected. The customer-facing account vault and managed runtime are separate follow-on work.
+Customer broker-account records are tenant-scoped. Broker passwords are encrypted with AES-256-GCM using BROKER_CREDENTIALS_KEY, with tenant/account IDs authenticated as additional data. The customer API never returns credentials. Revocation deletes the encrypted credential fields. This is a credential-vault foundation only: it does not provision a managed MT5 runtime, validate broker login, or make an account appear connected.
 
 ## Local validation
 
