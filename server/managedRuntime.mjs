@@ -134,6 +134,11 @@ export function claimManagedRuntimeTask(db, { workerId, now = Date.now(), leaseM
     throw new RuntimeError('invalid_runtime_task_lease');
   }
   const timestamp = new Date(now).toISOString();
+  db.prepare(`UPDATE managed_runtime_tasks SET status = 'failed', lease_owner = NULL,
+    lease_token = NULL, lease_expires_at = NULL, last_error_code = 'worker_lease_expired',
+    updated_at = ?, completed_at = ?
+    WHERE status = 'leased' AND lease_expires_at <= ? AND attempt_count >= max_attempts`)
+    .run(timestamp, timestamp, timestamp);
   const candidate = db.prepare(`SELECT id FROM managed_runtime_tasks
     WHERE attempt_count < max_attempts AND available_at <= ?
       AND (status = 'queued' OR (status = 'leased' AND lease_expires_at <= ?))
