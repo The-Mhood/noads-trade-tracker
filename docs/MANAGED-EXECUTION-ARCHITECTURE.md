@@ -102,3 +102,8 @@ When settings change:
 8. Public HTTPS TradingView → NoAds → hosted demo runtime end-to-end test.
 
 Offline tests and a successful local webhook do not establish hosted broker connectivity or trading execution.
+
+
+## Durable runtime operation queue
+
+A runtime request and its initial `provision` task are committed atomically. Tasks contain only a runtime reference and an allowlisted operation name; they never contain broker passwords, terminal tokens or provider secrets. Workers claim tasks with expiring leases and unique lease tokens. A stale worker cannot complete or fail a task after its lease has been reclaimed. Provider failures retry with a bounded attempt count; exhausted tasks become terminal failures. Revoking a customer broker account cancels queued/leased tasks and fences the runtime. The queue is provider-neutral groundwork; no provider worker or real hosting integration is enabled yet.
