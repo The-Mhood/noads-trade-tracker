@@ -215,16 +215,26 @@ export function createApp({ dbPath = './app.sqlite', webhookToken, adminToken, c
       if (req.method === 'DELETE' && customerAccountDelete) {
         const session = findCustomerSession(db, readSessionCookie(req.headers.cookie), now());
         if (!session) return json(res, 401, { error: 'unauthorized' });
-        const result = db.prepare(`UPDATE customer_broker_accounts
-          SET revoked_at = ?, credential_nonce = NULL, credential_ciphertext = NULL, credential_tag = NULL
-          WHERE id = ? AND tenant_id = ? AND revoked_at IS NULL`)
-          .run(new Date(now()).toISOString(), customerAccountDelete[1], session.tenant.id);
-        if (!result.changes) return json(res, 404, { error: 'account_not_found' });
-        blockManagedRuntimeForAccount(db, {
-          tenantId: session.tenant.id, accountId: customerAccountDelete[1],
-          reason: 'account_revoked', now: now(),
-        });
-        return json(res, 200, { revoked: true });
+        db.exec('BEGIN IMMEDIATE');
+        try {
+          const result = db.prepare(`UPDATE customer_broker_accounts
+            SET revoked_at = ?, credential_nonce = NULL, credential_ciphertext = NULL, credential_tag = NULL
+            WHERE id = ? AND tenant_id = ? AND revoked_at IS NULL`)
+            .run(new Date(now()).toISOString(), customerAccountDelete[1], session.tenant.id);
+          if (!result.changes) {
+            db.exec('ROLLBACK');
+            return json(res, 404, { error: 'account_not_found' });
+          }
+          blockManagedRuntimeForAccount(db, {
+            tenantId: session.tenant.id, accountId: customerAccountDelete[1],
+            reason: 'account_revoked', now: now(),
+          });
+          db.exec('COMMIT');
+          return json(res, 200, { revoked: true });
+        } catch (error) {
+          try { db.exec('ROLLBACK'); } catch {}
+          throw error;
+        }
       }
 
       if (req.method === 'GET' && authPath === '/v1/auth/session') {
