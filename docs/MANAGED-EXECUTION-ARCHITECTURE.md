@@ -141,3 +141,12 @@ Every provider operation receives an immutable operation envelope containing a s
 A successful provision response is deliberately narrow: `provider`, `providerInstanceId`, and optional `region`. The worker validates this allowlist and persists the provider resource identity only while the exact task lease remains current, the runtime is still provisioning, and the customer account is not revoked. That identity is then available to later lifecycle operations and cleanup. Provider responses containing arbitrary fields (including secrets) are rejected. The adapter must independently reconcile an uncertain create response using the same idempotency key and ownership tags before retrying or reporting failure.
 
 This reduces duplicate-resource risk but does not guarantee provider-side idempotency: the actual adapter must prove that its provider API supports stable create semantics or implement a safe lookup/reconciliation path. No adapter or VM is selected or deployed by this contract.
+
+
+## Provider resource recovery before create
+
+The provider contract includes a required `findProvisionedResource` lookup. Before issuing a create/provision call, the worker asks the adapter to find the resource associated with the exact stable operation idempotency key and NoAds ownership tags. If found, the worker validates and persists the same narrow resource identity and continues with secret injection; it does not create another instance.
+
+The lookup must be exact: the adapter must verify the NoAds management marker, runtime ID, task ID and idempotency key against provider-side metadata. It must return only the allowlisted provider identity (`provider`, `providerInstanceId`, optional `region`), or `null` when no matching resource exists. Ambiguous matches, mismatched ownership, extra fields or uncertain provider results must fail closed; they must never be treated as permission to adopt or delete a resource. The worker rechecks the lease/account fence after lookup and before create.
+
+This closes the worker-crash gap only when a real adapter implements a strongly consistent lookup or provider-supported idempotency semantics. The synthetic contract tests prove dispatch and validation, not cloud API consistency or actual orphan cleanup. No provider-specific sweeper or destructive cleanup is enabled.
