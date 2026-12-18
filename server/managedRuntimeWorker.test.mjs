@@ -35,10 +35,12 @@ function provider(overrides = {}) {
   const methods = ['provision','findProvisionedResource','start','stop','restart','health','installAgent',
     'injectSecret','collectDiagnostics','destroy'];
   return Object.fromEntries(methods.map(method => [
-    method, overrides[method] ?? (method === 'provision'
+    method,
+    overrides[method] ?? (method === 'provision'
       ? (async () => ({ provider: 'synthetic', providerInstanceId: 'default-instance', region: 'test-region' }))
-      : method === 'findProvisionedResource' ? (async () => null)
-        : (async () => ({ accepted: true })),
+      : method === 'findProvisionedResource'
+        ? (async () => null)
+        : (async () => ({ accepted: true }))),
   ]));
 }
 
