@@ -388,7 +388,7 @@ export function applyManagedRuntimeHealthReport(db, {
     || typeof expectedState !== 'string' || !expectedState
     || typeof expectedUpdatedAt !== 'string' || !expectedUpdatedAt
     || typeof expectedProviderInstanceId !== 'string' || !expectedProviderInstanceId
-    || !Number.isFinite(now) || !Number.isInteger(snapshotMaxAgeMs)
+    || !Number.isSafeInteger(now) || !Number.isInteger(snapshotMaxAgeMs)
     || snapshotMaxAgeMs < 1_000 || snapshotMaxAgeMs > 86_400_000) {
     throw new RuntimeError('invalid_runtime_health_input');
   }
@@ -411,7 +411,8 @@ export function applyManagedRuntimeHealthReport(db, {
 
     if (!current || current.task_action !== 'health' || current.task_status !== 'leased'
       || current.lease_owner !== workerId || current.lease_token !== leaseToken
-      || !current.lease_expires_at || Date.parse(current.lease_expires_at) <= now
+      || !current.lease_expires_at || !Number.isFinite(Date.parse(current.lease_expires_at))
+      || Date.parse(current.lease_expires_at) <= now
       || current.revoked_at || !current.provider || !current.provider_instance_id
       || current.state !== expectedState || current.updated_at !== expectedUpdatedAt
       || current.provider_instance_id !== expectedProviderInstanceId
