@@ -778,51 +778,55 @@ margin_req   = 0.10 × 100 × 2650 / 500 ≈ $53  (illustration only; broker mar
 
 ## 11. BACKEND PLAN (requirements → architecture → technology)
 
-| Requirement? | Answer | Consequence |
+| Requirement | Direction | Consequence |
 |---|---|---|
-| A. Persistent data? | Yes — accounts, signals, executions, settings | SQLite (`node:sqlite`) behind a repository layer; upgradable to Postgres later |
-| B. Users/accounts? | Single user v1 | Simple password auth (argon2 hash) + session token for the dashboard; webhook auth by per-token URL + HMAC |
-| C. Different permissions? | No | Skipped |
-| D. Frontend ↔ server logic? | Yes | REST JSON API |
-| E. Sensitive operations? | **YES — real orders** | Server-side validation of everything; encrypted broker credentials; env-only secrets (`.env` in `.gitignore`, `.env.example` committed); audit trail |
-| F. External services? | Yes — TradingView (inbound webhook), MetaApi (outbound REST) | Adapter layer isolates both |
-| G. Async processing? | Yes — retries, heartbeats | v1: durable incident fence and bounded read-only reconciliation; in-memory only is insufficient for UNKNOWN |
-| Logging/monitoring | Yes | Structured audit table + plain log; signal feed doubles as ops monitor |
+| Persistent data | Yes — customers, broker accounts, credential references, runtimes, settings, signals, commands, executions and audit | Durable transactional database behind repositories; migrations and restart recovery required |
+| Users/accounts | Multi-tenant customer accounts | Authenticated customer sessions and owner-scoped authorization for every account/runtime/secret/setting/command/audit resource |
+| Sensitive operations | Automated broker orders and credential handling | Server-side validation, encrypted secrets, redacted logs, immutable execution snapshots and audit |
+| External services | TradingView inbound webhooks, NoAds-managed MT5 runtime infrastructure, broker trade servers | Provider-neutral runtime and execution adapters |
+| Async processing | Provisioning, heartbeats, webhooks, order commands, reconciliation | Durable queues, bounded retries only where safe, explicit UNKNOWN and incident fences |
+| Operations | 24/7 managed runtime | Health metrics, watchdogs, recovery runbooks, kill switches and customer-visible states |
 
-**Technology choice rationale:** Node ≥ 22 gives us built-in SQLite (no ORM/driver dependency) and matches the frontend language, keeping one toolchain. Express is deliberately boring and stable.
+**Technology choice:** retain the current Node.js/React codebase as the prototype foundation. Select durable database, secret vault and hosting-specific dependencies only after the managed-runtime design and hosting spike are reviewed.
 
 ---
 
 ## 12. SECURITY
 
-- Broker passwords: AES-256-GCM encrypted at rest; key from `ENCRYPTION_KEY` env var; never returned by any API endpoint.
-- MetaApi token, webhook secret, encryption key: server env only — **never** in frontend bundles or localStorage.
-- Webhook: URL token + HMAC signature check + replay window; malformed payloads rejected with 4xx and logged.
-- Dashboard: auth required for everything; token regeneration revokes the old token.
-- `.env` git-ignored; `.env.example` documents required variables without values.
+- Broker trading credentials: encrypted at rest using managed key/envelope encryption; decrypted only by a narrowly scoped provisioning/runtime service; never returned by an API or exposed to the browser.
+- Internal terminal tokens, webhook secrets, vault keys and session secrets: server-side secret store only — never in frontend bundles, browser storage, logs or source control.
+- Webhooks: per-customer authentication, replay protection, strict payload validation and bounded request sizes.
+- Customer dashboard: authenticated tenant sessions; every account, credential reference, runtime, setting, command and audit query must verify ownership server-side.
+- Runtime isolation: separate account process/data identity or another demonstrably safe isolation boundary; no cross-tenant credential files, terminal data, snapshots or command queues.
+- Credential revocation/deletion, internal token rotation, account disconnect and kill-switch events are auditable.
 
 ---
 
-## 13. TESTING PLAN (how to verify once built)
+## 13. TESTING PLAN — MANAGED EXECUTION
 
-1. **Unit (money math):** lot sizing across fixed/percent modes, min/max/step clamping, margin-insufficient rejection, risk limits, dedupe fingerprinting.
-2. **Integration:** post a signed webhook to a staging server → assert DB rows (signal `executed`, execution recorded) using a **mock adapter** (no real orders).
-3. **E2E dry run:** dashboard → connect a **demo** account via MetaApi → use Alert Builder payload with a real TradingView alert on a demo chart → watch signal appear and demo order fill → verify insufficient-funds rejection by setting amount absurdly high → verify kill switch blocks execution with visible reason.
-4. **Replay test:** send the identical webhook twice within the TTL → exactly one execution **per enabled account**.
-5. **Fan-out tests:** (a) 2 enabled + 1 OFF account → signal executes on exactly the 2 enabled, OFF account untouched; (b) same signal, one account low on margin → that account shows ❌ `insufficient_margin`, the other fills — Signal status `partial`, no trade pretended on the failed one; (c) OFF an account with an open position → position stays open, next signal skips it.
+1. **Unit tests:** risk sizing, symbol mapping, per-account fan-out, min/max/step volume rules, margin rejection, deduplication and immutable execution snapshots.
+2. **Credential and tenancy tests:** one customer cannot enumerate, connect to, read, change or execute against another customer's accounts, credentials, runtime, settings, commands or audit trail. Assert broker credentials and internal terminal tokens never appear in API responses, browser storage, logs or traces.
+3. **Runtime integration:** provision one demo account in NoAds-managed infrastructure; verify terminal process, EA heartbeat, broker login/server identity, fresh account snapshot, restart/reconnect and state reconciliation while the customer's devices are offline.
+4. **Webhook integration:** deliver a real TradingView alert to the public HTTPS endpoint; verify payload parsing, authentication, duplicate handling and durable queue acceptance.
+5. **Demo execution:** route signals to one demo account first; verify market, limit and stop order placement, broker IDs, actual volume, entry, SL/TP and final state. Then test account fan-out and independent failures.
+6. **Pending revision tests:** change relevant account risk/settings while a pending order is unfilled; verify cancel request, authoritative final cancel plus zero-fill proof, recalculation from new settings and one separately fenced replacement. Exercise fill/cancel race, partial fill, incomplete history and UNKNOWN paths; verify no blind replacement.
+7. **Safety/recovery:** test insufficient margin, stale quotes/specs, kill switches, runtime crash, webhook replay, queue recovery, ambiguous acknowledgement and broker-history gaps. Live/prop remain disabled.
 
 ---
 
-## 14. DEPENDENCY BUDGET (owner approval required)
+## 14. DEPENDENCIES AND INFRASTRUCTURE DECISIONS
 
-| Dependency | Type | Why | Verdict |
-|---|---|---|---|
-| react, react-dom, vite, @vitejs/plugin-react, typescript | core | app shell | unavoidable |
-| tailwindcss (+ vite plugin) | dev | styling | **confirm** |
-| express | runtime | API server | **confirm** (alternative: bare `node:http`) |
-| metaapi-cloud-sdk (or plain REST calls — zero deps) | runtime | execution | **confirm approach**; plain `fetch` REST possible |
-| vitest | dev | unit tests for money math | recommended |
-| ~~any ORM, state lib, UI kit~~ | — | — | none, deliberately |
+| Area | Current direction | Status |
+|---|---|---|
+| React, Vite, TypeScript | Mobile-first web client | Current implementation |
+| Node.js API and durable database | Control plane, account settings, webhook queue and audit | Prototype exists; persistence/isolation design to be completed |
+| Managed secret vault | Encrypt broker credentials and internal runtime secrets | Not implemented; provider/key design required |
+| MT5 terminal + MQL5 EA | Internal execution plane | Read-only EA prototype; managed orchestration not implemented |
+| Hosting provider/topology | VM-per-account versus isolated runtime pool; region, capacity, recovery and cost | Open; validate with a one-demo-account spike |
+| MetaApi | Historical alternative only | Not active |
+| MT4 runtime | Separate future adapter and test programme | Not part of current MT5 implementation |
+
+---
 
 ## 15. DECISION LOG (product owner)
 
@@ -839,7 +843,7 @@ margin_req   = 0.10 × 100 × 2650 / 500 ≈ $53  (illustration only; broker mar
 | 9 | TradingView Charting Library as charting layer | **RESOLVED: owner ratified Charting Library as the only charting layer (§3B). Owner action item: submit the license application (free for personal use) — prerequisite before the v2 workspace build can start.** | 2026-09-28 |
 | 10 | Order types market/limit/stop, sizing preview, ❌ failure card, state machine, partial fills, slippage surfacing | **RESOLVED: in v1 scope per owner spec (§8A, §9)** | 2026-09-28 |
 | 11 | Owner architecture statement on TradingView integration | **RESOLVED: added verbatim as §3B (authoritative). New hard rules absorbed: tradingview.com never embedded/proxied; Pine Script never a drawing channel; no trading logic in chart components; closed list of actionable drawings; `unknown` execution state must be reported and reconciled (§6, §8A, §9).** | 2026-09-28 |
-| 12 | Start of Phase 1 implementation | **ON HOLD** — owner is adding further instructions before build begins. | 2026-09-28 |
+| 12 | Start of Phase 1 implementation | **SUPERSEDED:** implementation is active on the self-hosted bridge branch; the owner has ratified NoAds-managed MT5 hosting and the next work is managed account connection and runtime provisioning. | 2026-12-18 |
 | 13 | Per-account risk model | **RESOLVED (owner directive):** fixed risk PERCENTAGE per account; two basis modes — locked reference balance / current balance; monetary risk resolved at trigger time; pending setups re-size on settings change (cancel+replace unfilled); hard execution lock from trigger (§6, §8A). Users never type a dollar risk per trade. | 2026-09-28 |
 | 15 | POC-2 (TradingView webhook) | **PASS (2026-10-03).** Real delivery verified via owner capture (UA `TradingView Webhook`, placeholders substituted); receiver replay proved parse/dedupe/401. Findings: string numerics need coercion; alerts bounded by symbol market hours; production receiver needs always-on hosting (deployment-only impact). Results: `docs/poc/POC-2-results.md`. |
 | 14 | POC gate before MVP | **UPDATED:** historical MetaApi POC is separate from the active managed MT5 path; active gates are secure managed-account provisioning, hosted MT5 heartbeat/snapshot, broker-authoritative sizing and guarded demo execution. | 2026-12-18 |
@@ -876,16 +880,17 @@ Rule: before MVP Phase 1, every material technical assumption gets either a vali
 
 | # | Uncertainty | Material? | Verdict |
 |---|---|---|---|
-| U1 | MetaApi can connect the owner's real demo MT account, expose balance/equity/free margin, full symbol specs (tick value/size, contract size, min/max/step), place market/limit/stop orders with SL/TP, report fills/rejections — with the owner's actual broker | **YES — the product depends on it** | **POC-1 required** |
-| U2 | The owner's TradingView plan actually delivers the configured alert JSON to our public HTTPS endpoint (payload shape, reliability, retry/duplicate behavior) | YES — the ingestion path | **POC-2 required** (cheap; uses one real alert) |
-| U3 | Symbol-spec reliability for sizing (tick_value zero/lazy loading, currency semantics) | YES — wrong spec = wrong risk math | Covered **inside POC-1** (asserts on real spec fields + §8A math) |
-| U4 | `unknown`-state reconciliation via order-comment lookup | MEDIUM | Covered **inside POC-1** (set idempotency comment, query by it) |
-| U5 | Dedupe/idempotency, SQLite persistence, state machine, fan-out arithmetic | No — standard engineering | No POC; unit tests in Phase 3 |
-| U6 | Charting Library integration | Not yet — v2, license-gated | POC when the license is granted |
+| U1 | Can NoAds host an unattended MT5 terminal for the owner's exact demo broker/server, securely inject credentials, authenticate, report fresh account/symbol/quote/order/position data and recover after restart? | **YES — core execution dependency** | Managed-runtime spike required |
+| U2 | Does TradingView deliver the configured alert JSON to our public HTTPS endpoint with expected payload and retry behaviour? | YES — ingestion path | Historical POC-2 PASS for the prior receiver; revalidate against the deployed current endpoint before launch |
+| U3 | Are broker symbol specs, tick values, conversion rates, volume rules, margin and quote freshness authoritative enough for sizing? | YES — wrong data means wrong risk | Validate against live broker demo snapshots and documented fixtures before sizing is enabled |
+| U4 | Can MT5 broker history prove final cancellation and zero fills across pending-order modify/cancel races and restarts? | YES — replacement safety | Demo lifecycle matrix and reconciliation evidence required before automatic pending-order replacement |
+| U5 | Can the runtime isolate customer accounts without cross-account credential, filesystem, command or data access? | **YES — multi-tenant security** | Threat model and isolation tests; compare VM-per-account with isolated pool in hosting spike |
+| U6 | Can the system serialize, audit and reconcile account-setting revisions, fan-out, idempotency and UNKNOWN states? | YES — order safety | Unit/fixture/integration tests before broker order-send is enabled |
+| U7 | Charting Library integration | Later chart workspace; license-gated | Separate later POC; not a v1 webhook dependency |
 
 ### Historical POC-1 — MetaApi end-to-end demo execution (separate provider evidence)
 
-MetaApi POC-1 remains historically OPEN, not PASS. It is not the active implementation provider and its results do not validate the self-hosted MT5 bridge. The owner selected the self-hosted MT5 bridge for the current product path. Keep the original provider test plan and historical evidence in `docs/poc/`, but do not make the MetaApi gate a blocker for the self-hosted account/EA/HTTPS milestones.
+MetaApi POC-1 remains historical evidence for a different provider. It is not a PASS for the current NoAds-managed runtime and is not a blocker for implementation of the selected self-hosted MT5 execution plane. Keep the old provider test plan and findings clearly labeled as historical; never transfer its results to the managed-runtime path.
 
 ### POC-2 — real TradingView webhook → our receiver
 - **Minimum code:** one Node script (`poc/webhook-receiver.mjs`) exposing `POST /webhook/:token` on the sandbox's public HTTPS preview URL.
@@ -900,7 +905,7 @@ SQLite persistence, Context/reducer UI plumbing, Tailwind styling, auth, and aud
 
 ### Historical MetaApi POC funding and execution policy (2026-10-10)
 
-This paragraph records the owner's historical MetaApi-specific POC funding policy; it is not a requirement to use MetaApi for the selected self-hosted bridge. The initial **US$500 was flexible project planning**, not a hard project-wide ceiling or authorization for unrelated spending. The owner authorized MetaApi POC-1 offline work and in-scope **demo-only** execution when account access/balance existed. No further generic approval, billing screenshots, subscription details or proof of provider-enforced spending caps is required for routine in-scope POC operations. Do not change payment methods, buy unrelated services, use live/prop accounts or infer a broker PASS from simulation. The older proposed US$25 POC cap and the interim BUY-LIMIT-only plan are superseded. The [eight-entry-type test matrix](poc/POC-1-next-run-plan.md) covers market BUY/SELL, BUY/SELL LIMIT, BUY/SELL STOP and BUY/SELL STOP LIMIT where supported by the exact broker symbol, plus lifecycle/incident evidence. No provider-dependent tests have been performed under this directive yet; POC-1 OPEN, Phase 1 ON HOLD.
+This paragraph records the owner's historical MetaApi-specific POC funding policy; it is not a requirement to use MetaApi for the selected self-hosted bridge. The initial **US$500 was flexible project planning**, not a hard project-wide ceiling or authorization for unrelated spending. The owner authorized MetaApi POC-1 offline work and in-scope **demo-only** execution when account access/balance existed. No further generic approval, billing screenshots, subscription details or proof of provider-enforced spending caps is required for routine in-scope POC operations. Do not change payment methods, buy unrelated services, use live/prop accounts or infer a broker PASS from simulation. The older proposed US$25 POC cap and interim BUY-LIMIT-only plan are superseded. The historical eight-entry-type matrix remains provider-specific evidence and does not authorize live/prop use or prove the NoAds-managed runtime. Current demo testing must use the active runtime and the exact broker's supported order semantics.
 
 ## Historical MetaApi-first Phase 1 slice — superseded for active provider path (2026-10-10)
 
