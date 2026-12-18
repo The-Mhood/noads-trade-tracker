@@ -44,10 +44,11 @@ test('runtime credential is available only inside an authorized callback and buf
   assert.deepEqual(result, { injected: true });
   assert.ok(received.every(byte => byte === 0));
   const audit = db.prepare('SELECT tenant_id, account_id, runtime_id, task_id, worker_id FROM runtime_credential_access_events').get();
-  assert.deepEqual(audit, {
-    tenant_id: 'tenant_a', account_id: 'account_a', runtime_id: runtime.id,
-    task_id: lease.id, worker_id: 'runtime-worker-1',
-  });
+  assert.equal(audit.tenant_id, 'tenant_a');
+  assert.equal(audit.account_id, 'account_a');
+  assert.equal(audit.runtime_id, runtime.id);
+  assert.equal(audit.task_id, lease.id);
+  assert.equal(audit.worker_id, 'runtime-worker-1');
   assert.equal(JSON.stringify(audit).includes('synthetic-broker-password'), false);
   db.close();
 });
