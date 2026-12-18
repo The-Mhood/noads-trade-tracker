@@ -35,7 +35,9 @@ function provider(overrides = {}) {
   const methods = ['provision','start','stop','restart','health','installAgent',
     'injectSecret','collectDiagnostics','destroy'];
   return Object.fromEntries(methods.map(method => [
-    method, overrides[method] ?? (async () => ({ accepted: true })),
+    method, overrides[method] ?? (method === 'provision'
+      ? (async () => ({ provider: 'synthetic', providerInstanceId: 'default-instance', region: 'test-region' }))
+      : (async () => ({ accepted: true }))),
   ]));
 }
 
@@ -229,7 +231,7 @@ test('provision retries reuse the same provider idempotency key and persisted re
   });
   assert.equal(first.status, 'queued');
   const persisted = db.prepare('SELECT provider, provider_instance_id, region FROM managed_runtimes WHERE id=?').get(runtime.id);
-  assert.deepEqual(persisted, {
+  assert.deepEqual({ ...persisted }, {
     provider: 'synthetic', provider_instance_id: 'stable-instance', region: 'test-region',
   });
   const second = await runNextManagedRuntimeTask({
