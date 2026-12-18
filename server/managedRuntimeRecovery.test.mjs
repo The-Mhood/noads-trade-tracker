@@ -1,0 +1,159 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
+import {
+  initializeManagedRuntimeRegistry,
+  requestManagedRuntime,
+  transitionManagedRuntime,
+} from './managedRuntime.mjs';
+import { planManagedRuntimeRecovery } from './managedRuntimeRecovery.mjs';
+
+const NOW = Date.parse('2026-12-18T10:00:00.000Z');
+
+function fixture() {
+  const db = new DatabaseSync(':memory:');
+  db.exec(`
+    PRAGMA foreign_keys = ON;
+    CREATE TABLE customer_tenants (id TEXT PRIMARY KEY, name TEXT NOT NULL, created_at TEXT NOT NULL);
+    CREATE TABLE customer_broker_accounts (
+      id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES customer_tenants(id),
+      login TEXT NOT NULL, broker_server TEXT NOT NULL, revoked_at TEXT
+    );
+    INSERT INTO customer_tenants VALUES ('tenant_a', 'Tenant A', '2026-12-18T00:00:00.000Z');
+    INSERT INTO customer_broker_accounts VALUES ('account_a', 'tenant_a', '12345678', 'Broker-Demo', NULL);
+  `);
+  initializeManagedRuntimeRegistry(db);
+  const runtime = requestManagedRuntime(db, {
+    tenantId: 'tenant_a', accountId: 'account_a', now: NOW,
+  });
+  const task = db.prepare('SELECT id FROM managed_runtime_tasks WHERE runtime_id = ?')
+    .get(runtime.id);
+  return { db, runtime, task };
+}
+
+function storeProviderIdentity(db, runtimeId) {
+  db.prepare(`UPDATE managed_runtimes
+    SET provider = 'synthetic', provider_instance_id = 'vm-123', region = 'test-region'
+    WHERE id = ?`).run(runtimeId);
+}
+
+function completeProvisionTask(db, taskId) {
+  db.prepare(`UPDATE managed_runtime_tasks SET status = 'succeeded',
+    completed_at = ?, updated_at = ? WHERE id = ?`)
+    .run(new Date(NOW + 1).toISOString(), new Date(NOW + 1).toISOString(), taskId);
+}
+
+function makeOnline(db, runtimeId) {
+  transitionManagedRuntime(db, {
+    tenantId: 'tenant_a', runtimeId, toState: 'provisioning', now: NOW + 1,
+  });
+  transitionManagedRuntime(db, {
+    tenantId: 'tenant_a', runtimeId, toState: 'logging_in', now: NOW + 2,
+  });
+  transitionManagedRuntime(db, {
+    tenantId: 'tenant_a', runtimeId, toState: 'synchronizing', now: NOW + 3,
+  });
+  transitionManagedRuntime(db, {
+    tenantId: 'tenant_a',
+    runtimeId,
+    toState: 'online',
+    now: NOW + 4,
+    metadata: {
+      brokerLogin: '12345678',
+      brokerServer: 'Broker-Demo',
+      brokerConnected: true,
+      lastHeartbeatAt: new Date(NOW + 4).toISOString(),
+      lastSnapshotAt: new Date(NOW + 4).toISOString(),
+    },
+  });
+}
+
+test('healthy online runtimes need no recovery action', () => {
+  const { db, runtime, task } = fixture();
+  storeProviderIdentity(db, runtime.id);
+  completeProvisionTask(db, task.id);
+  makeOnline(db, runtime.id);
+  const beforeTasks = db.prepare('SELECT COUNT(*) AS count FROM managed_runtime_tasks').get().count;
+  const report = planManagedRuntimeRecovery({ db, now: NOW + 10 });
+  assert.equal(report.readOnly, true);
+  assert.equal(report.inspected, 1);
+  assert.equal(report.plans[0].recommendation, 'none');
+  assert.equal(report.plans[0].reasonCode, 'runtime_heartbeat_and_snapshot_fresh');
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM managed_runtime_tasks').get().count, beforeTasks);
+  db.close();
+});
+
+test('online runtime with stale heartbeat or snapshot recommends a provider health check', () => {
+  const { db, runtime, task } = fixture();
+  storeProviderIdentity(db, runtime.id);
+  completeProvisionTask(db, task.id);
+  makeOnline(db, runtime.id);
+  db.prepare('UPDATE managed_runtimes SET last_heartbeat_at = ? WHERE id = ?')
+    .run(new Date(NOW - 300_000).toISOString(), runtime.id);
+  const report = planManagedRuntimeRecovery({ db, now: NOW });
+  assert.equal(report.plans[0].recommendation, 'health_check');
+  assert.equal(report.plans[0].taskAction, 'health');
+  assert.equal(report.plans[0].reasonCode, 'online_runtime_health_is_stale_or_disconnected');
+  db.close();
+});
+
+test('disconnected runtime with a known provider identity recommends health inspection without queuing work', () => {
+  const { db, runtime, task } = fixture();
+  storeProviderIdentity(db, runtime.id);
+  completeProvisionTask(db, task.id);
+  makeOnline(db, runtime.id);
+  transitionManagedRuntime(db, {
+    tenantId: 'tenant_a', runtimeId: runtime.id, toState: 'disconnected', now: NOW + 5,
+  });
+  const beforeTasks = db.prepare('SELECT COUNT(*) AS count FROM managed_runtime_tasks').get().count;
+  const report = planManagedRuntimeRecovery({ db, now: NOW + 10 });
+  assert.equal(report.plans[0].recommendation, 'health_check');
+  assert.equal(report.plans[0].taskAction, 'health');
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM managed_runtime_tasks').get().count, beforeTasks);
+  db.close();
+});
+
+test('an existing queued or leased task suppresses a duplicate recovery recommendation', () => {
+  const { db, runtime, task } = fixture();
+  storeProviderIdentity(db, runtime.id);
+  completeProvisionTask(db, task.id);
+  makeOnline(db, runtime.id);
+  db.prepare(`UPDATE managed_runtimes SET last_snapshot_at = ? WHERE id = ?`)
+    .run(new Date(NOW - 300_000).toISOString(), runtime.id);
+  const id = randomUUID();
+  const timestamp = new Date(NOW).toISOString();
+  db.prepare(`INSERT INTO managed_runtime_tasks
+    (id, runtime_id, action, dedupe_key, status, available_at, created_at, updated_at)
+    VALUES (?, ?, 'health', ?, 'queued', ?, ?, ?)`)
+    .run(id, runtime.id, 'health:' + runtime.id, timestamp, timestamp, timestamp);
+  const report = planManagedRuntimeRecovery({ db, now: NOW });
+  assert.equal(report.plans[0].recommendation, 'wait');
+  assert.equal(report.plans[0].reasonCode, 'runtime_task_already_active');
+  assert.equal(report.plans[0].taskAction, 'health');
+  db.close();
+});
+
+test('stale provisioning without a provider identity is routed to operator review', () => {
+  const { db, runtime, task } = fixture();
+  transitionManagedRuntime(db, {
+    tenantId: 'tenant_a', runtimeId: runtime.id, toState: 'provisioning', now: NOW + 1,
+  });
+  db.prepare(`UPDATE managed_runtime_tasks SET status = 'failed',
+    completed_at = ?, updated_at = ? WHERE id = ?`)
+    .run(new Date(NOW + 1).toISOString(), new Date(NOW + 1).toISOString(), task.id);
+  const report = planManagedRuntimeRecovery({ db, now: NOW + 600_000 });
+  assert.equal(report.plans[0].recommendation, 'manual_review');
+  assert.equal(report.plans[0].reasonCode, 'provision_attempts_exhausted');
+  assert.equal(report.plans[0].requiresOperator, true);
+  db.close();
+});
+
+test('recovery planner rejects invalid age windows', () => {
+  const { db } = fixture();
+  assert.throws(
+    () => planManagedRuntimeRecovery({ db, now: NOW, heartbeatMaxAgeMs: 10 }),
+    error => error.code === 'invalid_managed_runtime_recovery_input',
+  );
+  db.close();
+});
