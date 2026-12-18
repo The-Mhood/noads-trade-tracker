@@ -336,6 +336,31 @@ test('health task requests are tenant-scoped', () => {
   db.close();
 });
 
+test('recovery planning can be limited to an explicit bounded runtime set', () => {
+  const { db, runtime } = fixture();
+  const empty = planManagedRuntimeRecovery({ db, now: NOW, runtimeIds: [] });
+  assert.equal(empty.inspected, 0);
+  assert.equal(empty.plans.length, 0);
+
+  const selected = planManagedRuntimeRecovery({
+    db, now: NOW, runtimeIds: [runtime.id],
+  });
+  assert.equal(selected.inspected, 1);
+  assert.equal(selected.plans[0].runtimeId, runtime.id);
+
+  assert.throws(
+    () => planManagedRuntimeRecovery({ db, now: NOW, runtimeIds: ['not-a-runtime-id'] }),
+    error => error.code === 'invalid_managed_runtime_recovery_input',
+  );
+  assert.throws(
+    () => planManagedRuntimeRecovery({
+      db, now: NOW, runtimeIds: Array.from({ length: 101 }, () => randomUUID()),
+    }),
+    error => error.code === 'invalid_managed_runtime_recovery_input',
+  );
+  db.close();
+});
+
 test('recovery planner rejects invalid age windows', () => {
   const { db } = fixture();
   assert.throws(
