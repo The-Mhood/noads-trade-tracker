@@ -1,0 +1,73 @@
+name: Bridge, webhook and frontend CI
+
+on:
+  pull_request:
+    paths:
+      - "bridge/**"
+      - "server/**"
+      - "docs/**"
+      - "src/**"
+      - "index.html"
+      - "package.json"
+      - "package-lock.json"
+      - "tsconfig*.json"
+      - "vite.config.*"
+      - ".github/workflows/mt5-bridge-ci.yml"
+  push:
+    branches:
+      - "arena/self-hosted-mt5-bridge"
+    paths:
+      - "bridge/**"
+      - "server/**"
+      - "docs/**"
+      - "src/**"
+      - "index.html"
+      - "package.json"
+      - "package-lock.json"
+      - "tsconfig*.json"
+      - "vite.config.*"
+      - ".github/workflows/mt5-bridge-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Run automated tests
+        env:
+          BRIDGE_ENROLLMENT_TOKEN: ci-only-secret-that-is-not-used-by-tests-000000
+        run: npm test
+      - name: Build production web app
+        run: npm run build
+      - name: Syntax checks
+        run: |
+          node --check server/credentialVault.mjs
+          node --check server/credentialVault.test.mjs
+          node --check server/managedRuntime.mjs
+          node --check server/managedRuntime.test.mjs
+          node --check server/managedRuntimeWorker.mjs
+          node --check server/managedRuntimeWorker.test.mjs
+          node --check server/managedRuntimeWorkerService.mjs
+          node --check server/managedRuntimeWorkerService.test.mjs
+          node --check server/managedRuntimeReconciliation.mjs
+          node --check server/managedRuntimeReconciliation.test.mjs
+          node --check server/managedRuntimeRecovery.mjs
+          node --check server/managedRuntimeRecovery.test.mjs
+          node --check scripts/setup-local-env.mjs
+          node --check bridge/server.mjs
+          node --check bridge/server.test.mjs
+          node --check server/pipeline/inputs/alertInbox.mjs
+          node --check server/pipeline/inputs/alertInbox.test.mjs
+          node --check server/app.mjs
+          node --check server/app.test.mjs
+          node --check server/start.mjs
+          node --check server/start.test.mjs

@@ -227,3 +227,149 @@ Offline: `node poc/poc1-runner.mjs --plan`, `node --test poc/metaapi-safety.test
 6. Remote operations are available in this session: work is committed to the session branch, pushed and published as a PR after verification. In any future closed session where remotes are unavailable, preserve local changes and reconcile in the next session.
 
 To hand this to another assistant, say: "Read docs/HANDOFF.md first, then docs/poc/POC-1-results.md, and follow §10."
+
+## 13. Self-hosted MT5 bridge direction (2026-12-12)
+
+Owner selected a project-owned self-hosted MT5 bridge as the preferred execution integration to build, following persistent MetaApi connection instability. This direction does not claim MetaApi POC-1 PASS and does not authorize live trading. Engineering starts with read-only bridge heartbeat and account snapshots; order execution remains feature-gated and requires separate demo validation and review. Architecture and staged delivery are documented in [SELF-HOSTED-MT5-BRIDGE.md](SELF-HOSTED-MT5-BRIDGE.md). Keep the bridge as a swappable adapter and preserve existing risk, idempotency, protection-readback, reconciliation, audit, and UNKNOWN fences. High availability means supervised restart/recovery and alerting; 100% uptime cannot be promised. VPS costs and SLO remain undecided.
+
+
+## 14. Bridge lifecycle hardening checkpoint (2026-12-14)
+
+Updated `bridge/server.mjs` so shutdown is graceful and awaitable: the HTTP server drains/closes before the SQLite connection closes, and repeated calls reuse a single close promise. `bridge/server.test.mjs` now uses this lifecycle in teardown and includes an idempotent-close regression case. `docs/MT5-BRIDGE-MILESTONE-1-HANDOUT.md` records the checkpoint. The commits are pushed to `arena/self-hosted-mt5-bridge`; no Actions run surfaced for the latest SHA during this session, so execution tests remain unverified. Owner should pull and run the handout's Node tests/syntax checks, then compile the EA when convenient. Product UI/API foundations remain the next engineering batch, while order execution stays gated.
+
+
+## 15. Product backend foundations batch (2026-12-14)
+
+Created a dependency-free durable TradingView alert inbox at `server/pipeline/inputs/alertInbox.mjs` plus tests. The module enforces webhook bearer token authentication (≥32-character configured token), 16 KiB input cap, JSON/schema checks for v1 buy/sell alerts, numeric-string coercion (POC-2 behavior), mandatory positive SL, exact-body SHA-256 dedupe with a unique DB constraint, and persistence of raw payload, normalized data, status and reject reason. It only ingests and records; no TradeInstruction dispatch, risk sizing, or order execution is wired. Tests are added to `.github/workflows/mt5-bridge-ci.yml` with `server/**` path triggers. The local equivalent test suite passed 5/5; remote CI results for the latest commit were not returned during this session. See `docs/MT5-BRIDGE-MILESTONE-1-HANDOUT.md` for owner test commands. Next batch: integrate the inbox behind the backend HTTP composition with read-only signal list/detail, then establish data/repository interfaces for dashboard views; execution remains gated.
+
+
+## 16. Backend HTTP composition milestone (2026-12-14)
+
+`server/app.mjs` now composes the durable webhook inbox into a Node built-in HTTP API with `/health`, authenticated `POST /v1/webhooks/tradingview`, and admin-token-protected read-only signal list/detail routes. Input body limit is enforced before reading beyond 16 KiB; list limit is bounded 1–100; JSON responses are no-store/nosniff. Detail returns raw webhook body only behind admin bearer auth. Lifecycle close is graceful/idempotent. Added `server/app.test.mjs` (3 HTTP integration tests) and CI test/syntax coverage. Local matching tests passed 3/3; GitHub Actions latest run still unobserved. API is inbox/read-only with no risk sizing or order send. Owner run commands are in the milestone handout. Next batch: standalone runtime entry/config validation and more robust security/error/audit edge cases; dashboard UI seam is still not present in repository.
+
+
+## 17. Backend runtime config/entrypoint batch (2026-12-14)
+
+Added `server/start.mjs` executable runtime with `readConfig` validation for secret length, host, port bounds, DB path and local-loopback default; graceful SIGINT/SIGTERM shutdown. Added `server/start.test.mjs` (2 config tests) and `server/.env.example` placeholder template (no secrets). `server/app.mjs` admin token checks use constant-time SHA-256 digest comparison. CI executes 10 backend tests across inbox, HTTP composition and startup config, and syntax-checks the new files. Local backend suite result: 10/10 passed. Latest GitHub Actions remains unobserved. Owner's launch command, environment descriptions and test commands are in the milestone handout. No frontend or trade execution integration yet; continue product batch in these gated increments.
+
+
+## 18. Signal audit read model batch (2026-12-14)
+
+Added a SQLite `signal_audit_events` table and admin-authenticated `GET /v1/audit?limit=50` endpoint (bounded 1–100). Webhook inbox outcomes now emit sanitized event types `signal_received`, `signal_rejected`, or `signal_duplicate`, linked by signal UUID and timestamp; audit rows contain status/reason only, not webhook raw body or secrets. `server/app.test.mjs` now verifies admin auth and audit event ordering for accepted/replayed alerts. This remains read-only and does not execute trades. Local exact-remote source validation and Actions run are pending; endpoint event insertion currently occurs immediately after inbox processing (not yet transactionally coupled).
+
+## 19. Read-model atomicity and dashboard foundation milestone (2026-12-14)
+
+Follow-up source changes since sections 14–18:
+- Added admin-authenticated `GET /v1/summary` for totals, signal status aggregates, audit-event type aggregates, latest signal time, and an explicit `execution: disabled` marker.
+- Wrapped webhook inbox and associated audit writes in a SQLite immediate transaction, with rollback if the paired work fails. This resolves the non-atomic follow-on-write note from §18.
+- Added React 18 + TypeScript + Vite root dashboard foundation: connection panel, memory-only admin bearer input, overview metrics, recent signal feed with status filtering, audit feed, manual refresh and 15-second refresh; responsive dark CSS.
+- Vite dev server uses same-origin `/api` proxy to local API so the browser avoids CORS preflight/config for local development.
+- Added root package scripts, TypeScript config, Vite config, and root README. Dependency set is limited to React/React DOM, Vite, plugin-react and TypeScript typings/compiler.
+
+**Owner checkpoint:** remote PR branch now contains the dashboard and read-model slice. GitHub Actions are unavailable and are not being treated as validation. This dashboard milestone requires owner-side local build and integration checks as documented in the milestone handout. It remains a read-only monitor; no execution controls are introduced.
+
+---
+
+## Latest owner checkpoint — 2026-12-16
+
+**Active implementation branch:** `arena/self-hosted-mt5-bridge`  
+**Latest scope:** TradingView webhook intake + read-only monitoring dashboard + read-only self-hosted MT5 terminal bridge.  
+**Execution capability:** not implemented; do not place live or demo orders through this branch.
+
+### Verified owner-side behavior
+
+- The owner reported a local webhook test on 2026-12-16: first request returned **HTTP 202** with `status: received` and `execution: disabled`; the byte-identical replay returned **HTTP 200** with `status: duplicate_ignored` and the same signal ID. This verifies the local webhook-token path and duplicate handling for that tested payload.
+- The dashboard screenshot still showed **Admin authentication failed**. This is separate from webhook authentication: the API accepts `WEBHOOK_TOKEN`, while dashboard reads require the matching `ADMIN_TOKEN`. The owner should copy the `ADMIN_TOKEN` from the same shell/environment used to start the currently running API and paste it into the dashboard. Do not rotate it unless it is genuinely unavailable.
+- The owner previously reported 18 passing / 1 failing tests; the failing audit-order assertion was fixed by ordering same-timestamp signal/audit rows by SQLite `rowid DESC`. That regression has not yet been rerun on the owner's Mac after the fix.
+- A root `npm test` script was added. It now runs the four root Node test files; bridge test additions increase the combined suite to **23 test cases**. The latest local suite/build result is pending owner execution.
+
+### Latest implementation additions
+
+- Connect button states: orange before connection, animated orange while an explicit Connect attempt is in progress, lemon-green after successful API authentication/data load; failed attempts return to orange. Refresh is lemon-green.
+- Signal and audit list ordering now has deterministic insertion-order tie-breaking for same timestamps.
+- Read-only bridge command expiry now expires queued and delivered commands after their deadline when the terminal next polls; late acknowledgements are rejected with HTTP 409. This is poll-driven cleanup, not a background scheduler.
+- Bridge runtime config is now isolated from the main API: main API defaults to loopback `8787`; MT5 bridge defaults to loopback `8788`, with `BRIDGE_HOST`, `BRIDGE_PORT`, `BRIDGE_DB_PATH` and a required `BRIDGE_ENROLLMENT_TOKEN`. This prevents both services competing for the same local port.
+
+### Current boundaries and blockers
+
+- `bridge/server.mjs` and `bridge/ea/NoAdsBridge.mq5` remain **read-only**. The only allowlisted terminal command is `read_snapshot`; no place/modify/cancel/close operation exists.
+- No public TLS endpoint/VPS deployment is configured. The EA requires HTTPS and an issued terminal token; therefore live terminal heartbeat/snapshot integration remains unverified.
+- MetaEditor compilation and connection to a real MT5 demo terminal have not been reported. Do not infer account linking from the successful webhook test.
+- The owner selected the **self-hosted MT5 bridge** as the preferred implementation direction in `docs/SELF-HOSTED-MT5-BRIDGE.md`. Historical MetaApi POC-1 remains separately OPEN and must not be relabeled PASS. Older architecture/handoff text still describes MetaApi POC-1 as a Phase 1 gate; reconcile that written gate against the later self-hosted decision before any order-execution work. The self-hosted branch can continue read-only bridge work without claiming MetaApi evidence.
+- The webhook → inbox → dashboard → audit chain has one successful owner-side webhook/replay test, but the dashboard admin-token path still needs its correct credential pasted and the complete updated automated suite/build rerun.
+
+### Next local verification
+
+After pulling the latest branch:
+
+```bash
+npm test
+npm run build
+```
+
+Then paste the currently running API's exact `ADMIN_TOKEN` into the dashboard and click CONNECT. Do not repeat the webhook payload test unless the inbox has been reset or a distinct test payload is required. Bridge EA compilation/terminal testing is a separate owner-side milestone and must wait for a proper HTTPS bridge endpoint and enrollment setup.
+
+### Repository audit follow-up — 2026-12-16
+
+A source audit found that the HTTP integration test was using `Authorization: Bearer` for the local webhook, while the retained real TradingView POC uses a secret in the URL path. TradingView's alert form supplies a webhook URL and message body rather than a custom header field. The app now supports `POST /v1/webhooks/tradingview/{WEBHOOK_TOKEN}` without an Authorization header; the prior bearer-header route remains available for local callers. The HTTP integration test now exercises URL-token acceptance and exact replay.
+
+Added `npm run setup:local`, which creates a repository-root `.env` only when absent, generates separate random webhook/admin secrets, sets loopback API defaults, and creates the file with owner-only permissions. It never prints secret values or overwrites an existing file. `server/start.mjs` already loads this file automatically. The README and local smoke-test handout now give a single consistent reboot flow and a clipboard command for the dashboard admin token.
+
+Added SQLite database/WAL/SHM patterns to `.gitignore` because these local files contain signal/audit data and must remain untracked. The new local smoke-test flow reuses the existing database and does not repeat the webhook test unnecessarily. Source changes are committed but have not yet been executed on the owner's Mac; local `npm test` and `npm run build` remain required.
+
+Deployment boundary: TradingView only accepts public webhook URLs on ports 80/443 and localhost is not a usable production target. The local curl route verifies the URL-token contract only; a public HTTPS deployment and actual TradingView delivery to this application remain untested.
+
+---
+
+## Product direction and next execution implementation — 2026-12-16
+
+The current screen is a working **read-only monitoring dashboard**, not a live TradingView or MT5 account console. The EURUSD row was created by the owner's local curl webhook test. It is evidence that the local API persisted and displayed a synthetic payload; it is not a real TradingView delivery, linked broker account or executed order. The two audit events are the first receipt and byte-identical duplicate replay.
+
+### Owner's active product workflow
+
+TradingView alert (setup armed) → public HTTPS webhook → canonical TradeInstruction → account/symbol routing → per-account risk and margin checks → durable MT5 bridge command → self-hosted MT5 EA → broker pending/market order → broker readback/reconciliation → dashboard.
+
+TradingView is not connected through username/password or OAuth. The user creates an alert in TradingView and configures this product's webhook URL and JSON message. TradingView's alert runs server-side; the user's chart/device does not need to stay open. For an order to be staged as a broker pending order before price reaches entry, the alert must fire when the setup is armed, and the payload must say orderType limit or stop with entry, SL and TP. An alert triggered only at the entry touch is too late to pre-place the pending order.
+
+### Current risk policy to preserve
+
+Per the ratified project specification, risk is configured **per MT account as a percentage**, with either a locked reference-balance basis or current-balance basis. The locked mode gives a fixed derived monetary amount until reset (e.g. 1% × $5,000 = $50). The current specification does not accept a free-form fixed-dollar override per trade/alert. Max lots, max open positions and daily loss limit are separate guardrails. Do not silently change this policy in code.
+
+### Required implementation batches
+
+1. **Signal contract and setup payloads:** include explicit market/limit/stop type, require entry for pending instructions, validate SL/TP direction, generate copy-ready TradingView alert templates and surface order type in the feed. No execution in this batch.
+2. **MT5 account connection and visibility:** add account enrollment UX backed by the bridge, one-time terminal-token handoff to the EA, terminal heartbeat/snapshot status and live account summary. Enrollment alone must display as pending/disconnected until an authenticated terminal snapshot is observed. Requires a reachable HTTPS bridge host for the EA.
+3. **Risk and symbol settings:** persist per-account risk percent/basis, locked reference balance, hard caps, daily loss limit, enabled flag and TradingView-to-broker symbol maps. Add a pure, unit-tested sizing preview using broker-authoritative symbol specs and fresh quotes. No send if any input is missing/stale/contradictory.
+4. **Guarded demo execution:** add durable account-bound commands and idempotency/fence state, then enable only the order types covered by the reviewed v1 contract. Start with minimum broker-valid demo volume; pending orders must carry broker-side SL/TP at placement. Verify accepted pending entry/volume and broker-stored SL/TP, then reconcile trigger/fill/partial/cancel/close history. Ambiguous outcomes become UNKNOWN and never auto-resend.
+5. **End-to-end and resilience verification:** real TradingView alert delivery to public HTTPS; one linked demo MT5 account; market and BUY/SELL pending-order cases, risk boundaries, insufficient margin, disabled account/kill switch, duplicate alerts/commands, restarts/disconnections, partial-fill/cancel race, SL/TP readback, UNKNOWN fences and recovery. No live/prop trading until a separate production review.
+
+### This code batch
+
+Webhook normalization now preserves explicit orderType (market default for existing payloads, plus limit and stop), requires an entry for pending instructions and rejects incorrectly positioned SL/TP relative to a supplied entry. The read-only signal table displays order type. Unit/integration coverage is extended. This still only records instructions: no MT5 order command has been added.
+
+### Execution truth
+
+The selected implementation provider is the self-hosted MT5 bridge. Its current allowlist remains read_snapshot; no order-placement function exists in the EA or bridge. The main API, dashboard and local bridge are not yet deployed to public HTTPS. MetaApi POC-1 remains historical OPEN evidence and is not to be represented as proof of self-hosted execution.
+
+### Signal contract implementation checkpoint — 2026-12-16
+
+- Alert normalization now preserves explicit market/limit/stop order type. Missing orderType defaults to market for backward compatibility; limit/stop require an entry.
+- For any payload with an entry, BUY stop-loss must be below entry and take-profit above; SELL uses the inverse. Live market-relative eligibility is still a later broker-quote/risk check.
+- Dashboard signal feed now displays order type. Existing records without the new field display MARKET by compatibility fallback.
+- Added four webhook inbox tests covering pending type normalization, required pending entry, SL/TP direction and unsupported order type.
+- Root suite now contains 27 tests across bridge (12), inbox (9), HTTP app (3) and startup config (3). Owner-side execution and frontend build have not yet been run for these latest changes.
+- The owner-selected self-hosted route is now stated as active in the implementation roadmap and signal contract. The main architecture document explicitly labels the prior MetaApi-first recommendation/gate as historical for the self-hosted path.
+- This remains a recording/normalization stage only: the bridge still accepts only read_snapshot and cannot place a market or pending order.
+
+### MT5 account management slice — 2026-12-17
+
+- Added authenticated main-API proxy routes `GET /v1/accounts` and `POST /v1/accounts/enroll`. The private bridge enrollment token remains server-side.
+- Added local account metadata storage for display label and account kind. Initial enrollment is restricted to demo accounts.
+- The bridge now loads its settings from the repository-root `.env`, using the same private enrollment secret as the main API.
+- `npm run setup:local` now adds missing bridge settings to an existing `.env` without overwriting existing webhook/admin tokens.
+- Added an Accounts page with demo enrollment, one-time terminal token display, terminal inventory, heartbeat/snapshot indicators and balance/equity/margin/order/position snapshot summaries.
+- Enrollment is explicitly distinct from connection. The UI shows Awaiting Terminal until a heartbeat arrives, Awaiting Snapshot until the first account snapshot arrives, and Last Reported Online when both exist. It does not yet make a freshness claim because a stale-heartbeat threshold has not been selected.
+- Added HTTP integration coverage for enrollment through the main API, pending state, heartbeat, snapshot readback and duplicate enrollment. Root suite is now 29 tests (bridge 12, inbox 9, app 5, startup 3). Latest source is committed but owner-side npm test/build still required.
+- No execution command was added; bridge allowlist remains read_snapshot only. Public HTTPS deployment, actual MT5 terminal EA and MetaEditor compile are still outstanding.
+
+- Follow-up token lifecycle hardening: the main API exposes authenticated terminal-token rotation, the Accounts page offers a ROTATE TERMINAL TOKEN action, and rotation revokes the old token while clearing terminal-connected and last-snapshot pointers. The new token is shown once with the correct terminal ID. Bridge regression tests and the end-to-end app/bridge integration test cover this reset.

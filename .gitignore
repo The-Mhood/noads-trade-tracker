@@ -11,3 +11,10 @@ node_modules/
 # POC-1 v2 local incident/evidence records (may contain demo account metadata)
 poc/.poc1-journals/
 poc/poc1-evidence-*.json
+# Local SQLite stores may contain webhook payloads, audit events and terminal snapshots.
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+# Local frontend build output and TypeScript incremental state.
+dist/
+*.tsbuildinfo
