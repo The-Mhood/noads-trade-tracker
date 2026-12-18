@@ -67,6 +67,10 @@ A provider-neutral orchestrator must support:
 
 Lifecycle state: `requested → provisioning → logging_in → synchronizing → online`, with `reconnecting`, `action_required`, `disconnected`, `blocked` and `error` as explicit states.
 
+The backend now contains a provider-neutral lifecycle registry. Runtime records are tenant/account-bound, one active runtime is allowed per account, and state changes use an explicit transition graph plus expected-state checks. Runtime metadata is allowlisted; secret material is not accepted as lifecycle metadata. The registry is internal-only and does not expose provider credentials or runtime tokens through customer APIs.
+
+An account may enter `online` only when the runtime reports the exact saved broker login and server, broker connectivity is true, and both heartbeat and account snapshot timestamps are fresh. Revoking a broker account immediately fences its registered runtime in the control plane. Provider-side stop, secret revocation and destruction still require the future orchestrator worker/provider adapter.
+
 Start with strict account isolation: separate terminal data directory, process/security identity, credential access and command scope per connected account. A hosting spike must compare VM-per-account with an isolated pooled-worker model. Do not assume shared MT5 terminal processes or shared data folders are safe.
 
 A restart does not resume order sends immediately. Reconcile command IDs, broker orders/deals/positions, SL/TP, open exposure and history first. Any UNKNOWN or contradictory state remains fenced.
