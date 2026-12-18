@@ -35,13 +35,24 @@ export function planManagedRuntimeRecovery({
   heartbeatMaxAgeMs = DEFAULT_HEARTBEAT_MAX_AGE_MS,
   snapshotMaxAgeMs = DEFAULT_SNAPSHOT_MAX_AGE_MS,
   provisioningStaleMs = DEFAULT_PROVISIONING_STALE_MS,
+  runtimeIds,
 } = {}) {
   if (!db || typeof db.prepare !== 'function' || !Number.isFinite(now)
     || !validateWindow(heartbeatMaxAgeMs) || !validateWindow(snapshotMaxAgeMs)
-    || !validateWindow(provisioningStaleMs)) {
+    || !validateWindow(provisioningStaleMs)
+    || (runtimeIds !== undefined && (!Array.isArray(runtimeIds) || runtimeIds.length > 100
+      || runtimeIds.some(id => typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id))))) {
     throw invalidRecoveryInput();
   }
 
+  let runtimeFilter = '';
+  let runtimeParams = [];
+  if (runtimeIds !== undefined) {
+    runtimeFilter = runtimeIds.length
+      ? 'WHERE runtime.id IN (' + runtimeIds.map(() => '?').join(', ') + ')'
+      : 'WHERE 1 = 0';
+    runtimeParams = runtimeIds;
+  }
   const rows = db.prepare(`
     SELECT runtime.id, runtime.state, runtime.provider, runtime.provider_instance_id,
       runtime.broker_connected, runtime.last_heartbeat_at, runtime.last_snapshot_at,
@@ -67,8 +78,9 @@ export function planManagedRuntimeRecovery({
     FROM managed_runtimes runtime
     JOIN customer_broker_accounts account ON account.id = runtime.account_id
       AND account.tenant_id = runtime.tenant_id
+    ${runtimeFilter}
     ORDER BY runtime.created_at, runtime.id
-  `).all();
+  `).all(...runtimeParams);
 
   const plans = rows.map(row => {
     const base = {
@@ -220,6 +232,7 @@ export function queueManagedRuntimeHealthCheck({
 
   const plan = planManagedRuntimeRecovery({
     db, now, heartbeatMaxAgeMs, snapshotMaxAgeMs, provisioningStaleMs,
+    runtimeIds: [runtimeId],
   }).plans.find(item => item.runtimeId === runtimeId);
   if (!plan || plan.recommendation !== 'health_check' || plan.taskAction !== 'health') {
     return {
