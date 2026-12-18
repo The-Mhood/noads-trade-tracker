@@ -113,3 +113,89 @@ test('worker returns idle without claiming work and requires a complete provider
   }), /missing methods/);
   db.close();
 });
+
+
+test('provider lifecycle operations receive safe runtime context and an active fence', async () => {
+  const { db, runtime } = fixture();
+  const calls = [];
+  const fake = provider(Object.fromEntries([
+    ['start', async ({ runtime: supplied, assertActive }) => {
+      assert.equal(supplied.id, runtime.id); assert.equal('password' in supplied, false);
+      assertActive(); calls.push('start');
+    }],
+    ['restart', async ({ assertActive }) => { assertActive(); calls.push('restart'); }],
+    ['health', async ({ assertActive }) => { assertActive(); calls.push('health'); }],
+    ['installAgent', async ({ assertActive }) => { assertActive(); calls.push('installAgent'); }],
+    ['collectDiagnostics', async ({ assertActive }) => { assertActive(); calls.push('collectDiagnostics'); }],
+  ]));
+  const actions = ['start', 'restart', 'health', 'install_agent', 'collect_diagnostics'];
+  for (let i = 0; i < actions.length; i += 1) {
+    db.prepare(`INSERT INTO managed_runtime_tasks
+      (id,runtime_id,action,dedupe_key,status,max_attempts,available_at,created_at,updated_at)
+      VALUES (?,?,?,?,'queued',3,?,?,?)`).run(
+        'task_' + i, runtime.id, actions[i], 'dedupe_' + i,
+        new Date(NOW + i).toISOString(), new Date(NOW + i).toISOString(), new Date(NOW + i).toISOString());
+    const result = await runNextManagedRuntimeTask({
+      db, provider: fake, workerId: 'contract-worker', credentialKey: KEY,
+      now: () => NOW + 100 + i,
+    });
+    assert.equal(result.status, 'succeeded', actions[i]);
+  }
+  assert.deepEqual(calls, ['start', 'restart', 'health', 'installAgent', 'collectDiagnostics']);
+  db.close();
+});
+
+test('provider errors are reduced to safe retry codes without persisting messages', async () => {
+  const { db, runtime } = fixture();
+  const fake = provider({
+    provision: async () => { throw Object.assign(
+      new Error('synthetic-demo-password must never be persisted'), { code: 'UNSAFE provider error' },
+    ); },
+  });
+  const result = await runNextManagedRuntimeTask({
+    db, provider: fake, workerId: 'contract-worker', credentialKey: KEY,
+    now: () => NOW + 100, retryDelayMs: 1000,
+  });
+  assert.equal(result.status, 'queued');
+  assert.equal(result.errorCode, 'provider_operation_failed');
+  const task = db.prepare('SELECT last_error_code FROM managed_runtime_tasks WHERE runtime_id = ?').get(runtime.id);
+  assert.equal(task.last_error_code, 'provider_operation_failed');
+  assert.equal(JSON.stringify(task).includes('synthetic-demo-password'), false);
+  db.close();
+});
+
+test('revoked or blocked runtimes permit only stop/destroy cleanup operations', async () => {
+  const { db, runtime } = fixture();
+  db.prepare(`UPDATE customer_broker_accounts SET revoked_at = ?,
+    credential_nonce=NULL, credential_ciphertext=NULL, credential_tag=NULL WHERE id=?`)
+    .run(new Date(NOW).toISOString(), 'account_a');
+  db.prepare("UPDATE managed_runtimes SET state='blocked', broker_connected=0 WHERE id=?").run(runtime.id);
+  const calls = [];
+  const fake = provider({
+    stop: async ({ assertActive }) => { assertActive(); calls.push('stop'); },
+    destroy: async ({ assertActive }) => { assertActive(); calls.push('destroy'); },
+    health: async ({ assertActive }) => { assertActive(); calls.push('health'); },
+  });
+  for (const action of ['stop', 'destroy']) {
+    const id = 'cleanup_' + action;
+    db.prepare(`INSERT INTO managed_runtime_tasks
+      (id,runtime_id,action,dedupe_key,status,max_attempts,available_at,created_at,updated_at)
+      VALUES (?,?,?,?,'queued',3,?,?,?)`).run(
+        id, runtime.id, action, id, new Date(NOW).toISOString(),
+        new Date(NOW).toISOString(), new Date(NOW).toISOString());
+    const result = await runNextManagedRuntimeTask({
+      db, provider: fake, workerId: 'cleanup-worker', now: () => NOW + 100,
+    });
+    assert.equal(result.status, 'succeeded', action);
+  }
+  db.prepare(`INSERT INTO managed_runtime_tasks
+    (id,runtime_id,action,dedupe_key,status,max_attempts,available_at,created_at,updated_at)
+    VALUES ('blocked_health',?,'health','blocked_health','queued',3,?,?,?)`)
+    .run(runtime.id, new Date(NOW).toISOString(), new Date(NOW).toISOString(), new Date(NOW).toISOString());
+  const denied = await runNextManagedRuntimeTask({
+    db, provider: fake, workerId: 'cleanup-worker', now: () => NOW + 100,
+  });
+  assert.equal(denied.status, 'queued');
+  assert.deepEqual(calls, ['stop', 'destroy']);
+  db.close();
+});
