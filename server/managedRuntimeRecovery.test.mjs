@@ -6,6 +6,7 @@ import {
   initializeManagedRuntimeRegistry,
   requestManagedRuntime,
   transitionManagedRuntime,
+  blockManagedRuntimeForAccount,
 } from './managedRuntime.mjs';
 import { planManagedRuntimeRecovery } from './managedRuntimeRecovery.mjs';
 
@@ -145,6 +146,23 @@ test('stale provisioning without a provider identity is routed to operator revie
   const report = planManagedRuntimeRecovery({ db, now: NOW + 600_000 });
   assert.equal(report.plans[0].recommendation, 'manual_review');
   assert.equal(report.plans[0].reasonCode, 'provision_attempts_exhausted');
+  assert.equal(report.plans[0].requiresOperator, true);
+  db.close();
+});
+
+test('revoked and blocked runtimes remain visible for provider cleanup review', () => {
+  const { db, runtime, task } = fixture();
+  storeProviderIdentity(db, runtime.id);
+  db.prepare('UPDATE customer_broker_accounts SET revoked_at = ? WHERE id = ?')
+    .run(new Date(NOW + 1).toISOString(), 'account_a');
+  blockManagedRuntimeForAccount(db, {
+    tenantId: 'tenant_a', accountId: 'account_a', reason: 'account_revoked', now: NOW + 2,
+  });
+  completeProvisionTask(db, task.id);
+  const report = planManagedRuntimeRecovery({ db, now: NOW + 10 });
+  assert.equal(report.plans[0].state, 'blocked');
+  assert.equal(report.plans[0].recommendation, 'manual_review');
+  assert.equal(report.plans[0].reasonCode, 'account_revoked_requires_provider_cleanup');
   assert.equal(report.plans[0].requiresOperator, true);
   db.close();
 });
