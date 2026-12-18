@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import {
-  assertRuntimeProvider, getManagedRuntime, initializeManagedRuntimeRegistry,
+  assertRuntimeProvider, blockManagedRuntimeForAccount, getManagedRuntime, initializeManagedRuntimeRegistry,
   listManagedRuntimes, requestManagedRuntime, RuntimeError, transitionManagedRuntime,
 } from './managedRuntime.mjs';
 
@@ -93,6 +93,22 @@ test('runtime metadata is allowlisted and cannot store secret material', () => {
     tenantId: 'tenant_a', runtimeId: runtime.id, toState: 'provisioning',
     metadata: { password: 'do-not-store-this' }, now: NOW,
   }), error => error.code === 'unsupported_runtime_metadata');
+  db.close();
+});
+
+test('account revocation immediately fences its managed runtime', () => {
+  const db = fixture();
+  const runtime = requestManagedRuntime(db, { tenantId: 'tenant_a', accountId: 'account_a', now: NOW });
+  assert.equal(blockManagedRuntimeForAccount(db, {
+    tenantId: 'tenant_a', accountId: 'account_a', now: NOW + 1000,
+  }), 1);
+  const blocked = getManagedRuntime(db, { tenantId: 'tenant_a', runtimeId: runtime.id });
+  assert.equal(blocked.state, 'blocked');
+  assert.equal(blocked.brokerConnected, false);
+  assert.equal(blocked.failureCode, 'account_revoked');
+  assert.equal(blockManagedRuntimeForAccount(db, {
+    tenantId: 'tenant_b', accountId: 'account_a', now: NOW + 2000,
+  }), 0);
   db.close();
 });
 
