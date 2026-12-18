@@ -19,7 +19,7 @@ async function fixture(t) {
     method, headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(cookie ? { cookie } : {}), ...(origin ? { origin } : {}), ...(registrationToken ? { 'x-customer-registration-token': registrationToken } : {}), ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
     body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
   });
-  return { request };
+  return { request, app };
 }
 
 

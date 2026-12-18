@@ -42,7 +42,7 @@ export function initializeCustomerIdentity(db) {
     '  id TEXT PRIMARY KEY,',
     '  name TEXT NOT NULL,',
     '  created_at TEXT NOT NULL',
-    ')',
+    ');',
     'CREATE TABLE IF NOT EXISTS customer_users (',
     '  id TEXT PRIMARY KEY,',
     '  tenant_id TEXT NOT NULL REFERENCES customer_tenants(id) ON DELETE CASCADE,',
@@ -51,8 +51,8 @@ export function initializeCustomerIdentity(db) {
     "  role TEXT NOT NULL CHECK(role IN ('owner','member')),",
     '  created_at TEXT NOT NULL,',
     '  disabled_at TEXT',
-    ')',
-    'CREATE INDEX IF NOT EXISTS customer_users_tenant ON customer_users(tenant_id)',
+    ');',
+    'CREATE INDEX IF NOT EXISTS customer_users_tenant ON customer_users(tenant_id);',
     'CREATE TABLE IF NOT EXISTS customer_sessions (',
     '  token_hash TEXT PRIMARY KEY,',
     '  user_id TEXT NOT NULL REFERENCES customer_users(id) ON DELETE CASCADE,',
@@ -61,9 +61,9 @@ export function initializeCustomerIdentity(db) {
     '  expires_at_ms INTEGER NOT NULL,',
     '  last_seen_at TEXT NOT NULL,',
     '  revoked_at TEXT',
-    ')',
-    'CREATE INDEX IF NOT EXISTS customer_sessions_expiry ON customer_sessions(expires_at_ms)',
-    'CREATE INDEX IF NOT EXISTS customer_sessions_user ON customer_sessions(user_id)',
+    ');',
+    'CREATE INDEX IF NOT EXISTS customer_sessions_expiry ON customer_sessions(expires_at_ms);',
+    'CREATE INDEX IF NOT EXISTS customer_sessions_user ON customer_sessions(user_id);',
   ].join('\n'));
 }
 
