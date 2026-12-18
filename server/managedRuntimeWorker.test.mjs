@@ -43,13 +43,17 @@ test('worker provisions through provider and injects credential only in the vaul
   const { db, runtime } = fixture();
   let received;
   const fake = provider({
-    provision: async ({ runtime: supplied }) => {
+    provision: async ({ runtime: supplied, operation, assertActive }) => {
       assert.equal(supplied.id, runtime.id);
-      return { instance: 'synthetic-instance' };
+      assert.equal(operation.idempotencyKey, `noads:${runtime.id}:${db.prepare('SELECT id FROM managed_runtime_tasks').get().id}`);
+      assert.equal(operation.resourceTags.runtimeId, runtime.id);
+      assert.equal(typeof assertActive, 'function');
+      return { provider: 'synthetic', providerInstanceId: 'synthetic-instance', region: 'test-region' };
     },
     injectSecret: async ({ runtime: supplied, provisioned, credential, assertActive }) => {
       assert.equal(supplied.id, runtime.id);
-      assert.equal(provisioned.instance, 'synthetic-instance');
+      assert.equal(supplied.providerInstanceId, 'synthetic-instance');
+      assert.equal(provisioned.providerInstanceId, 'synthetic-instance');
       assert.equal(credential.toString('utf8'), 'synthetic-demo-password');
       received = credential;
       assertActive();
@@ -75,7 +79,8 @@ test('worker rechecks revocation fence after provisioning and never injects secr
   const { db } = fixture();
   let injected = false;
   const fake = provider({
-    provision: async () => {
+    provision: async ({ operation }) => {
+      assert.equal(operation.action, 'provision');
       db.exec(`UPDATE customer_broker_accounts SET revoked_at='2026-12-18T10:00:00.050Z',
         credential_nonce=NULL, credential_ciphertext=NULL, credential_tag=NULL WHERE id='account_a'`);
       db.exec(`UPDATE managed_runtime_tasks SET status='cancelled', lease_owner=NULL,
@@ -149,7 +154,7 @@ test('provider lifecycle operations receive safe runtime context and an active f
 test('provider errors are reduced to safe retry codes without persisting messages', async () => {
   const { db, runtime } = fixture();
   const fake = provider({
-    provision: async () => { throw Object.assign(
+    provision: async ({ operation }) => { assert.ok(operation.idempotencyKey); throw Object.assign(
       new Error('synthetic-demo-password must never be persisted'), { code: 'UNSAFE provider error' },
     ); },
   });
