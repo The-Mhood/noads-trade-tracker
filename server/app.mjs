@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { createHash, timingSafeEqual, randomUUID } from 'node:crypto';
 import { initializeSignalInbox, receiveTradingViewAlert } from './pipeline/inputs/alertInbox.mjs';
-import { initializeCredentialVault, encryptCredential, decryptCredential } from './credentialVault.mjs';
+import { initializeCredentialVault, encryptCredential } from './credentialVault.mjs';
 import {
   clearCustomerSessionCookie,
   createCustomerSession,
