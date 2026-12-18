@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { createHash, timingSafeEqual, randomUUID } from 'node:crypto';
 import { initializeSignalInbox, receiveTradingViewAlert } from './pipeline/inputs/alertInbox.mjs';
 import { initializeCredentialVault, encryptCredential, decryptCredential } from './credentialVault.mjs';
+import { blockManagedRuntimeForAccount, initializeManagedRuntimeRegistry } from './managedRuntime.mjs';
 import {
   clearCustomerSessionCookie,
   createCustomerSession,
@@ -46,6 +47,7 @@ export function createApp({ dbPath = './app.sqlite', webhookToken, adminToken, c
   initializeSignalInbox(db);
   initializeCustomerIdentity(db);
   initializeCredentialVault(db);
+  initializeManagedRuntimeRegistry(db);
   if (!brokerCredentialsKey) throw new Error('BROKER_CREDENTIALS_KEY must be configured');
   const allowedAppOrigins = new Set(appOrigins);
   db.exec(`
@@ -218,6 +220,10 @@ export function createApp({ dbPath = './app.sqlite', webhookToken, adminToken, c
           WHERE id = ? AND tenant_id = ? AND revoked_at IS NULL`)
           .run(new Date(now()).toISOString(), customerAccountDelete[1], session.tenant.id);
         if (!result.changes) return json(res, 404, { error: 'account_not_found' });
+        blockManagedRuntimeForAccount(db, {
+          tenantId: session.tenant.id, accountId: customerAccountDelete[1],
+          reason: 'account_revoked', now: now(),
+        });
         return json(res, 200, { revoked: true });
       }
 
