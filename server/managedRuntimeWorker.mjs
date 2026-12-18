@@ -5,6 +5,7 @@ import {
   getManagedRuntime,
   transitionManagedRuntime,
   assertRuntimeProvider,
+  applyManagedRuntimeHealthReport,
 } from './managedRuntime.mjs';
 import { withRuntimeBrokerCredential } from './credentialVault.mjs';
 
@@ -157,6 +158,25 @@ async function invokeTask({ db, provider, task, workerId, credentialKey, now }) 
       key: credentialKey, tenantId: runtime.tenantId, runtimeId: runtime.id,
       taskId: task.id, leaseToken: task.leaseToken, workerId, now: now(),
       useCredential: credential => provider.injectSecret({ runtime, operation, credential, assertActive: fence }),
+    });
+    fence();
+    return;
+  }
+
+  if (task.action === 'health') {
+    const report = await provider.health({ runtime, operation, assertActive: fence });
+    fence();
+    applyManagedRuntimeHealthReport(db, {
+      tenantId: runtime.tenantId,
+      runtimeId: runtime.id,
+      taskId: task.id,
+      leaseToken: task.leaseToken,
+      workerId,
+      expectedState: runtime.state,
+      expectedUpdatedAt: runtime.updatedAt,
+      expectedProviderInstanceId: runtime.providerInstanceId,
+      report,
+      now: now(),
     });
     fence();
     return;
