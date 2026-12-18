@@ -204,5 +204,6 @@ test('runtime provider contract requires lifecycle, secret injection and diagnos
     'injectSecret', 'collectDiagnostics', 'destroy',
   ].map(method => [method, async () => ({ accepted: true })]));
   assert.equal(assertRuntimeProvider(provider), provider);
-  assert.throws(() => assertRuntimeProvider({ provision() {} }), /missing methods/);
+  assert.throws(() => assertRuntimeProvider({ provision() {} }), error =>
+    error instanceof TypeError && error.message.includes('missing methods'));
 });
