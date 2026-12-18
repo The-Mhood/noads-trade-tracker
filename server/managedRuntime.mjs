@@ -72,7 +72,118 @@ export function initializeManagedRuntimeRegistry(db) {
       ON managed_runtimes(tenant_id, state, updated_at);
     CREATE UNIQUE INDEX IF NOT EXISTS managed_runtimes_one_active_per_account
       ON managed_runtimes(account_id) WHERE state <> 'destroyed';
+    CREATE TABLE IF NOT EXISTS managed_runtime_tasks (
+      id TEXT PRIMARY KEY,
+      runtime_id TEXT NOT NULL REFERENCES managed_runtimes(id) ON DELETE CASCADE,
+      action TEXT NOT NULL CHECK(action IN ('provision','start','stop','restart','health','install_agent','inject_secret','collect_diagnostics','destroy')),
+      dedupe_key TEXT NOT NULL UNIQUE,
+      status TEXT NOT NULL CHECK(status IN ('queued','leased','succeeded','failed','cancelled')),
+      attempt_count INTEGER NOT NULL DEFAULT 0,
+      max_attempts INTEGER NOT NULL DEFAULT 5,
+      available_at TEXT NOT NULL,
+      lease_owner TEXT,
+      lease_token TEXT,
+      lease_expires_at TEXT,
+      last_error_code TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      completed_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS managed_runtime_tasks_ready
+      ON managed_runtime_tasks(status, available_at, created_at);
   `);
+}
+
+const TASK_ACTIONS = new Set([
+  'provision', 'start', 'stop', 'restart', 'health', 'install_agent',
+  'inject_secret', 'collect_diagnostics', 'destroy',
+]);
+
+function rowToTask(row) {
+  if (!row) return null;
+  return {
+    id: row.id, runtimeId: row.runtime_id, action: row.action, status: row.status,
+    attemptCount: row.attempt_count, maxAttempts: row.max_attempts,
+    availableAt: row.available_at, leaseOwner: row.lease_owner,
+    leaseExpiresAt: row.lease_expires_at, lastErrorCode: row.last_error_code,
+    createdAt: row.created_at, updatedAt: row.updated_at, completedAt: row.completed_at,
+  };
+}
+
+function enqueueRuntimeTask(db, { runtimeId, action, dedupeKey, now = Date.now(), maxAttempts = 5 }) {
+  if (!TASK_ACTIONS.has(action)) throw new RuntimeError('invalid_runtime_task_action');
+  const timestamp = new Date(now).toISOString();
+  const id = randomUUID();
+  db.prepare(`INSERT INTO managed_runtime_tasks
+    (id, runtime_id, action, dedupe_key, status, max_attempts, available_at, created_at, updated_at)
+    VALUES (?, ?, ?, ?, 'queued', ?, ?, ?, ?)`)
+    .run(id, runtimeId, action, dedupeKey, maxAttempts, timestamp, timestamp, timestamp);
+  return rowToTask(db.prepare('SELECT * FROM managed_runtime_tasks WHERE id = ?').get(id));
+}
+
+export function listManagedRuntimeTasks(db, { tenantId, runtimeId }) {
+  return db.prepare(`SELECT task.* FROM managed_runtime_tasks task
+    JOIN managed_runtimes runtime ON runtime.id = task.runtime_id
+    WHERE runtime.tenant_id = ? AND runtime.id = ?
+    ORDER BY task.created_at, task.id`).all(tenantId, runtimeId).map(rowToTask);
+}
+
+export function claimManagedRuntimeTask(db, { workerId, now = Date.now(), leaseMs = 30_000 }) {
+  if (typeof workerId !== 'string' || !/^[A-Za-z0-9._:-]{1,100}$/.test(workerId)
+    || !Number.isInteger(leaseMs) || leaseMs < 1000 || leaseMs > 300_000) {
+    throw new RuntimeError('invalid_runtime_task_lease');
+  }
+  const timestamp = new Date(now).toISOString();
+  const candidate = db.prepare(`SELECT id FROM managed_runtime_tasks
+    WHERE attempt_count < max_attempts AND available_at <= ?
+      AND (status = 'queued' OR (status = 'leased' AND lease_expires_at <= ?))
+    ORDER BY available_at, created_at, id LIMIT 1`).get(timestamp, timestamp);
+  if (!candidate) return null;
+  const leaseToken = randomBytes(32).toString('base64url');
+  const leaseExpiresAt = new Date(now + leaseMs).toISOString();
+  const changed = db.prepare(`UPDATE managed_runtime_tasks
+    SET status = 'leased', attempt_count = attempt_count + 1, lease_owner = ?,
+      lease_token = ?, lease_expires_at = ?, updated_at = ?
+    WHERE id = ? AND attempt_count < max_attempts
+      AND (status = 'queued' OR (status = 'leased' AND lease_expires_at <= ?))`)
+    .run(workerId, leaseToken, leaseExpiresAt, timestamp, candidate.id, timestamp);
+  if (Number(changed.changes) !== 1) return null;
+  const row = db.prepare('SELECT * FROM managed_runtime_tasks WHERE id = ?').get(candidate.id);
+  return { ...rowToTask(row), leaseToken };
+}
+
+export function completeManagedRuntimeTask(db, { taskId, leaseToken, now = Date.now() }) {
+  const timestamp = new Date(now).toISOString();
+  const result = db.prepare(`UPDATE managed_runtime_tasks SET status = 'succeeded',
+    lease_owner = NULL, lease_token = NULL, lease_expires_at = NULL,
+    updated_at = ?, completed_at = ?, last_error_code = NULL
+    WHERE id = ? AND status = 'leased' AND lease_token = ? AND lease_expires_at > ?`)
+    .run(timestamp, timestamp, taskId, leaseToken, timestamp);
+  if (Number(result.changes) !== 1) throw new RuntimeError('runtime_task_lease_lost', 409);
+  return rowToTask(db.prepare('SELECT * FROM managed_runtime_tasks WHERE id = ?').get(taskId));
+}
+
+export function failManagedRuntimeTask(db, {
+  taskId, leaseToken, errorCode = 'provider_operation_failed', retryDelayMs = 5000, now = Date.now(),
+}) {
+  if (typeof errorCode !== 'string' || !/^[a-z0-9_:-]{1,100}$/.test(errorCode)
+    || !Number.isInteger(retryDelayMs) || retryDelayMs < 0 || retryDelayMs > 3_600_000) {
+    throw new RuntimeError('invalid_runtime_task_failure');
+  }
+  const current = db.prepare(`SELECT attempt_count, max_attempts FROM managed_runtime_tasks
+    WHERE id = ? AND status = 'leased' AND lease_token = ? AND lease_expires_at > ?`)
+    .get(taskId, leaseToken, new Date(now).toISOString());
+  if (!current) throw new RuntimeError('runtime_task_lease_lost', 409);
+  const terminal = current.attempt_count >= current.max_attempts;
+  const timestamp = new Date(now).toISOString();
+  const result = db.prepare(`UPDATE managed_runtime_tasks SET status = ?, available_at = ?,
+    lease_owner = NULL, lease_token = NULL, lease_expires_at = NULL,
+    last_error_code = ?, updated_at = ?, completed_at = ?
+    WHERE id = ? AND status = 'leased' AND lease_token = ?`)
+    .run(terminal ? 'failed' : 'queued', new Date(now + retryDelayMs).toISOString(),
+      errorCode, timestamp, terminal ? timestamp : null, taskId, leaseToken);
+  if (Number(result.changes) !== 1) throw new RuntimeError('runtime_task_lease_lost', 409);
+  return rowToTask(db.prepare('SELECT * FROM managed_runtime_tasks WHERE id = ?').get(taskId));
 }
 
 function rowToRuntime(row) {
@@ -109,10 +220,18 @@ export function requestManagedRuntime(db, { tenantId, accountId, now = Date.now(
   const id = randomUUID();
   const terminalId = 'rt_' + randomBytes(18).toString('hex');
   const timestamp = new Date(now).toISOString();
-  db.prepare(`INSERT INTO managed_runtimes
-    (id, tenant_id, account_id, terminal_id, state, broker_login, broker_server, created_at, updated_at)
-    VALUES (?, ?, ?, ?, 'requested', ?, ?, ?, ?)`)
-    .run(id, tenantId, accountId, terminalId, account.login, account.broker_server, timestamp, timestamp);
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    db.prepare(`INSERT INTO managed_runtimes
+      (id, tenant_id, account_id, terminal_id, state, broker_login, broker_server, created_at, updated_at)
+      VALUES (?, ?, ?, ?, 'requested', ?, ?, ?, ?)`)
+      .run(id, tenantId, accountId, terminalId, account.login, account.broker_server, timestamp, timestamp);
+    enqueueRuntimeTask(db, { runtimeId: id, action: 'provision', dedupeKey: 'provision:' + id, now });
+    db.exec('COMMIT');
+  } catch (error) {
+    try { db.exec('ROLLBACK'); } catch {}
+    throw error;
+  }
   return runtimeById(db, tenantId, id);
 }
 
@@ -127,6 +246,10 @@ export function listManagedRuntimes(db, { tenantId }) {
 
 export function blockManagedRuntimeForAccount(db, { tenantId, accountId, reason = 'account_revoked', now = Date.now() }) {
   const timestamp = new Date(now).toISOString();
+  db.prepare(`UPDATE managed_runtime_tasks SET status = 'cancelled', lease_owner = NULL,
+    lease_token = NULL, lease_expires_at = NULL, updated_at = ?, completed_at = ?
+    WHERE runtime_id IN (SELECT id FROM managed_runtimes WHERE tenant_id = ? AND account_id = ?)
+      AND status IN ('queued','leased')`).run(timestamp, timestamp, tenantId, accountId);
   const result = db.prepare(`UPDATE managed_runtimes
     SET state = 'blocked', broker_connected = 0, failure_code = ?, updated_at = ?
     WHERE tenant_id = ? AND account_id = ? AND state NOT IN ('blocked','stopped','destroyed')`)
