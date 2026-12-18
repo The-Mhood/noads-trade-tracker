@@ -206,3 +206,59 @@ test('revoked or blocked runtimes permit only stop/destroy cleanup operations', 
   assert.deepEqual(calls, ['stop', 'destroy']);
   db.close();
 });
+
+
+test('provision retries reuse the same provider idempotency key and persisted resource identity', async () => {
+  const { db, runtime } = fixture();
+  const keys = [];
+  let injections = 0;
+  const fake = provider({
+    provision: async ({ operation }) => {
+      keys.push(operation.idempotencyKey);
+      return { provider: 'synthetic', providerInstanceId: 'stable-instance', region: 'test-region' };
+    },
+    injectSecret: async () => {
+      injections += 1;
+      if (injections === 1) throw Object.assign(new Error('temporary injection failure'), { code: 'temporary_injection_failure' });
+      return { accepted: true };
+    },
+  });
+  const first = await runNextManagedRuntimeTask({
+    db, provider: fake, workerId: 'retry-worker', credentialKey: KEY,
+    now: () => NOW + 100, retryDelayMs: 1000,
+  });
+  assert.equal(first.status, 'queued');
+  const persisted = db.prepare('SELECT provider, provider_instance_id, region FROM managed_runtimes WHERE id=?').get(runtime.id);
+  assert.deepEqual(persisted, {
+    provider: 'synthetic', provider_instance_id: 'stable-instance', region: 'test-region',
+  });
+  const second = await runNextManagedRuntimeTask({
+    db, provider: fake, workerId: 'retry-worker', credentialKey: KEY,
+    now: () => NOW + 1200,
+  });
+  assert.equal(second.status, 'succeeded');
+  assert.equal(keys.length, 2);
+  assert.equal(keys[0], keys[1]);
+  assert.equal(injections, 2);
+  db.close();
+});
+
+test('provision result rejects unknown fields and never persists provider-supplied secret material', async () => {
+  const { db, runtime } = fixture();
+  const fake = provider({
+    provision: async () => ({
+      provider: 'synthetic', providerInstanceId: 'instance-safe',
+      password: 'synthetic-demo-password',
+    }),
+  });
+  const result = await runNextManagedRuntimeTask({
+    db, provider: fake, workerId: 'strict-provider', credentialKey: KEY,
+    now: () => NOW + 100,
+  });
+  assert.equal(result.status, 'queued');
+  assert.equal(result.errorCode, 'invalid_provider_provision_result');
+  const row = db.prepare('SELECT provider, provider_instance_id FROM managed_runtimes WHERE id=?').get(runtime.id);
+  assert.equal(row.provider, null);
+  assert.equal(row.provider_instance_id, null);
+  db.close();
+});
