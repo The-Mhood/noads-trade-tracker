@@ -94,7 +94,9 @@ MetaTrader's official documentation describes 24/7 automated trading as requirin
 - Acceptance: customer can connect only their own account; credentials never appear in API responses, browser storage, logs or audit payloads; disconnect/revoke prevents further runtime access; an account is not marked online until broker login and fresh snapshot are verified.
 
 ### Batch 3 — NoAds-managed MT5 runtime orchestration
-**Provider-neutral lifecycle registry and durable task queue implemented on 2026-12-18; provider adapter and hosted runtime remain outstanding.**
+**Provider-neutral lifecycle registry and durable task queue implemented and locally verified on 2026-12-18; provider adapter and hosted runtime remain outstanding.**
+
+A separate spike record now recommends one dedicated Windows VM for the first demo account only. No provider, region, SKU or spend is approved; production pooling remains an evidence-gated decision. See [MT5 hosting topology spike](MT5-HOSTING-TOPOLOGY-SPIKE.md).
 - Persist tenant/account-bound runtime identities and lifecycle state with one active runtime per account.
 - Atomically enqueue provisioning tasks; process allowlisted operations through durable expiring leases, fencing tokens, bounded retries and cancellation on account revocation.
 - Enforce legal lifecycle transitions and optimistic state checks; an account cannot be marked online without matching broker login/server, connected broker state, and fresh heartbeat plus account snapshot.
