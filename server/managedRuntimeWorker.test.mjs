@@ -117,6 +117,7 @@ test('worker returns idle without claiming work and requires a complete provider
 
 test('provider lifecycle operations receive safe runtime context and an active fence', async () => {
   const { db, runtime } = fixture();
+  db.prepare("UPDATE managed_runtime_tasks SET status='cancelled' WHERE runtime_id=? AND action='provision'").run(runtime.id);
   const calls = [];
   const fake = provider(Object.fromEntries([
     ['start', async ({ runtime: supplied, assertActive }) => {
