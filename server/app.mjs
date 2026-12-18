@@ -5,6 +5,10 @@ import { initializeSignalInbox, receiveTradingViewAlert } from './pipeline/input
 import { initializeCredentialVault, encryptCredential, decryptCredential } from './credentialVault.mjs';
 import { blockManagedRuntimeForAccount, initializeManagedRuntimeRegistry } from './managedRuntime.mjs';
 import {
+  planManagedRuntimeRecovery,
+  queueManagedRuntimeHealthCheck,
+} from './managedRuntimeRecovery.mjs';
+import {
   clearCustomerSessionCookie,
   createCustomerSession,
   customerSessionCookie,
@@ -301,6 +305,78 @@ export function createApp({ dbPath = './app.sqlite', webhookToken, adminToken, c
           };
         }));
         return json(res, 200, { accounts, bridge: 'available' });
+      }
+
+      if (url.pathname === '/v1/admin/managed-runtimes' && req.method === 'GET') {
+        if (!sameSecret(bearer(req), adminToken)) return json(res, 401, { error: 'unauthorized' });
+        const limitParam = url.searchParams.get('limit');
+        const limit = limitParam === null ? 50 : Number(limitParam);
+        if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+          return json(res, 400, { error: 'invalid_limit' });
+        }
+        const recovery = planManagedRuntimeRecovery({ db, now: now() });
+        const recoveryByRuntime = new Map(recovery.plans.map(plan => [plan.runtimeId, plan]));
+        const rows = db.prepare(`SELECT runtime.id, runtime.tenant_id, runtime.account_id,
+            runtime.state, runtime.provider, runtime.provider_instance_id, runtime.region,
+            runtime.broker_login, runtime.broker_server, runtime.broker_connected,
+            runtime.terminal_build, runtime.ea_version, runtime.last_heartbeat_at,
+            runtime.last_snapshot_at, runtime.failure_code, runtime.created_at, runtime.updated_at,
+            account.label AS account_label, account.account_kind, account.revoked_at,
+            (SELECT task.id FROM managed_runtime_tasks task
+              WHERE task.runtime_id = runtime.id
+              ORDER BY task.created_at DESC, task.id DESC LIMIT 1) AS latest_task_id,
+            (SELECT task.action FROM managed_runtime_tasks task
+              WHERE task.runtime_id = runtime.id
+              ORDER BY task.created_at DESC, task.id DESC LIMIT 1) AS latest_task_action,
+            (SELECT task.status FROM managed_runtime_tasks task
+              WHERE task.runtime_id = runtime.id
+              ORDER BY task.created_at DESC, task.id DESC LIMIT 1) AS latest_task_status
+          FROM managed_runtimes runtime
+          JOIN customer_broker_accounts account ON account.id = runtime.account_id
+            AND account.tenant_id = runtime.tenant_id
+          ORDER BY runtime.updated_at DESC, runtime.id
+          LIMIT ?`).all(limit);
+        const runtimes = rows.map(row => ({
+          runtimeId: row.id,
+          tenantId: row.tenant_id,
+          accountId: row.account_id,
+          accountLabel: row.account_label,
+          accountKind: row.account_kind,
+          accountRevoked: Boolean(row.revoked_at),
+          state: row.state,
+          provider: row.provider,
+          providerInstanceId: row.provider_instance_id,
+          region: row.region,
+          brokerLogin: row.broker_login,
+          brokerServer: row.broker_server,
+          brokerConnected: Boolean(row.broker_connected),
+          terminalBuild: row.terminal_build,
+          eaVersion: row.ea_version,
+          lastHeartbeatAt: row.last_heartbeat_at,
+          lastSnapshotAt: row.last_snapshot_at,
+          failureCode: row.failure_code,
+          createdAt: row.created_at,
+          updatedAt: row.updated_at,
+          latestTask: row.latest_task_id ? {
+            id: row.latest_task_id,
+            action: row.latest_task_action,
+            status: row.latest_task_status,
+          } : null,
+          recovery: recoveryByRuntime.get(row.id) ?? null,
+        }));
+        return json(res, 200, { runtimes, inspected: runtimes.length, limit });
+      }
+
+      const managedRuntimeHealthCheck = /^\/v1\/admin\/managed-runtimes\/([a-f0-9-]{36})\/health-check$/.exec(url.pathname);
+      if (req.method === 'POST' && managedRuntimeHealthCheck) {
+        if (!sameSecret(bearer(req), adminToken)) return json(res, 401, { error: 'unauthorized' });
+        const runtime = db.prepare('SELECT tenant_id FROM managed_runtimes WHERE id = ?')
+          .get(managedRuntimeHealthCheck[1]);
+        if (!runtime) return json(res, 404, { error: 'runtime_not_found' });
+        const result = queueManagedRuntimeHealthCheck({
+          db, tenantId: runtime.tenant_id, runtimeId: managedRuntimeHealthCheck[1], now: now(),
+        });
+        return json(res, result.status === 'queued' ? 202 : 200, result);
       }
 
       // Customer-facing terminal enrollment is retired. Managed runtime provisioning
