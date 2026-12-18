@@ -130,23 +130,33 @@ A separate spike record now recommends one dedicated Windows VM for the first de
 
 ## 6. Current verified status and blockers
 
-**Verified locally by the owner on 2026-12-18:** 33 automated tests passed; production TypeScript/Vite build passed. The first managed-runtime lifecycle slice is covered by new automated tests and is awaiting CI/local verification.
+**Owner verification, 2026-12-18:** the owner pulled commit `971745fa728811ab4c6f7ea252c1f3c592714650`, ran the full `npm test` suite and `npm run build` locally, and reported **87 tests passed, 0 failures** with a successful production build. The matching pull-request CI run also passed all tests, build and syntax checks. Subsequent recovery hardening commits are being validated separately and must not be treated as locally tested until the owner pulls them.
 
-**What that proves:** the current local code parses, tests and builds. It does not prove hosted runtime provisioning, customer broker authentication, public HTTPS, terminal heartbeat from a managed host, risk sizing or order execution.
+**Implemented backend foundations:**
+- Tenant-bound customer registration, login, server-side sessions, account ownership and browser-origin checks.
+- AES-256-GCM broker credential vault with tenant/account-bound encryption, callback-only runtime access, metadata-only access audit and credential erasure on revocation.
+- Managed runtime registry and durable provider-neutral task queue with lifecycle transitions, active-runtime uniqueness, expiring leases, fencing, bounded retries and revocation cleanup fencing.
+- Provider-neutral worker and embeddable worker loop, with stable idempotency keys, ownership tags, exact provision-resource recovery and strict provider-response allowlists.
+- Read-only provider inventory reconciliation and read-only runtime recovery planning.
+- Coalesced health-check task requests and lease-fenced provider health-report persistence. A runtime is online only after broker identity, broker connectivity and fresh heartbeat/snapshot verification.
+- Admin-token-protected runtime inventory and health-check request endpoints. These are internal operator endpoints, not customer-facing runtime controls.
+- The legacy customer terminal-enrollment/token-rotation routes return `410 managed_runtime_required`; the old token flow is not the customer setup path.
 
-**Existing prototype retained as internal groundwork:** local webhook inbox, authenticated bridge API, terminal identity/token, heartbeat/snapshot handling, read-only `read_snapshot` EA command and account inventory UI.
+**What these foundations prove:** current automated tests exercise the control-plane contracts against SQLite and synthetic provider behavior. They establish code-level tenant, credential, task-lease, identity, health-report and recovery safeguards. They do not establish external provider behavior, VM/process isolation, continuous worker supervision, MT5 installation, broker authentication or actual trading.
 
-**Do not resume the old manual terminal-enrollment test.** The one-time terminal token is an internal service credential and should not be pasted into MT5 by the customer. The exposed prototype token should be rotated/revoked and not reused.
+**Current blockers and unimplemented product milestones:**
+- No cloud provider, region, VM SKU or hosting spend has been selected or approved.
+- No provider-specific infrastructure adapter, real Windows VM or always-on worker deployment exists.
+- No real NoAds-hosted MT5 terminal has logged in to a broker demo account; MetaEditor/MQL5 compilation and EA integration remain outstanding.
+- The broker-account form currently saves encrypted credentials, but end-to-end hosted provisioning and broker-login verification are not available yet.
+- Persistent account settings, enabled-account selection, symbol mappings, versioned risk profiles and the sizing/fan-out engine are not implemented.
+- There is no broker order-send path, modify/cancel/replace workflow, pending-order race reconciliation or guarded demo execution.
+- Public HTTPS deployment, production database/backup operations, monitoring, incident response and live TradingView delivery to a hosted runtime remain outstanding.
 
-**Current blockers:**
-- No customer authentication/tenant isolation or secure broker credential vault.
-- No hosting provider/topology selected and no provider adapter or hosted runtime deployed. The provider-neutral lifecycle registry and contract are now implemented.
-- No real NoAds-hosted MT5 terminal connected to a demo broker account.
-- No persistent account-settings API/UI or canonical sizing engine.
-- No modify/cancel/replace command path for unfilled pending orders.
-- No market/limit/stop order-send implementation.
-- No public HTTPS production deployment or real TradingView delivery to this implementation.
+**Safety boundary:** no real customer broker credentials, live/prop account, paid hosting resource or order send was used or enabled by these code-level tests. Keep execution disabled until the separately reviewed hosted demo milestone is complete.
 
 ## 7. Testing policy
 
-Keep test batches small and ordered. Do not ask the owner to test customer-owned terminal setup or one-time terminal-token handling; that flow is being replaced. First complete the managed account/credential/runtime contracts and automated tests. The next owner-visible test should only happen when there is a real hosted demo runtime or a clearly bounded UI/API slice that does not pretend to prove hosted execution.
+Keep owner-visible test batches small and ordered. At each checkpoint, report the exact branch commit, CI test count, production build and remaining blockers. The owner should pull only after the current branch head has green CI; do not ask them to repeat a prior successful test against an unchanged commit.
+
+Do not ask the owner to test customer-owned terminal setup or manual one-time terminal-token handling; that flow has been retired. The next hosted-execution test must be a controlled NoAds-managed demo runtime with an explicitly approved provider and spend boundary. Until then, continue synthetic provider-contract, security and recovery tests without claiming they prove hosted execution.
