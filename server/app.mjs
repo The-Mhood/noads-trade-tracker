@@ -314,8 +314,6 @@ export function createApp({ dbPath = './app.sqlite', webhookToken, adminToken, c
         if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
           return json(res, 400, { error: 'invalid_limit' });
         }
-        const recovery = planManagedRuntimeRecovery({ db, now: now() });
-        const recoveryByRuntime = new Map(recovery.plans.map(plan => [plan.runtimeId, plan]));
         const rows = db.prepare(`SELECT runtime.id, runtime.tenant_id, runtime.account_id,
             runtime.state, runtime.provider, runtime.provider_instance_id, runtime.region,
             runtime.broker_login, runtime.broker_server, runtime.broker_connected,
@@ -336,6 +334,10 @@ export function createApp({ dbPath = './app.sqlite', webhookToken, adminToken, c
             AND account.tenant_id = runtime.tenant_id
           ORDER BY runtime.updated_at DESC, runtime.id
           LIMIT ?`).all(limit);
+        const recovery = planManagedRuntimeRecovery({
+          db, now: now(), runtimeIds: rows.map(row => row.id),
+        });
+        const recoveryByRuntime = new Map(recovery.plans.map(plan => [plan.runtimeId, plan]));
         const runtimes = rows.map(row => ({
           runtimeId: row.id,
           tenantId: row.tenant_id,
