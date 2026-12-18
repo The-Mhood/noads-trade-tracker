@@ -180,8 +180,8 @@ export function createApp({ dbPath = './app.sqlite', webhookToken, adminToken, c
         const login = typeof body.login === 'string' ? body.login.trim() : '';
         const password = typeof body.password === 'string' ? body.password : '';
         const accountKind = body.accountKind;
-        if (!label || label.length > 80 || /[\\u0000-\\u001f]/.test(label)
-          || !brokerServer || brokerServer.length > 160 || /[\\u0000-\\u001f]/.test(brokerServer)
+        if (!label || label.length > 80 || /[\u0000-\u001f]/.test(label)
+          || !brokerServer || brokerServer.length > 160 || /[\u0000-\u001f]/.test(brokerServer)
           || !/^[0-9]{1,20}$/.test(login) || !password || Buffer.byteLength(password, 'utf8') > 1024
           || !['demo', 'propfirm', 'live'].includes(accountKind)) {
           return json(res, 400, { error: 'invalid_account_details' });
