@@ -276,30 +276,51 @@ export default function App() {
           <section className="accountsPage">
             <section className="dataPanel accountsConnectPanel">
               <div className="panelHeading mainPanelHeading">
-                <div><span>CONNECT A BROKER ACCOUNT</span><p>One connection per MT5 account. Managed by NoAds.</p></div>
-                <span className="tinyTag">COMING IN NEXT BUILD</span>
+                <div><span>BROKER CONNECTIONS</span><p>Add and manage the MT5 accounts NoAds will operate for you.</p></div>
+                <span className="tinyTag">SETUP NOT AVAILABLE YET</span>
               </div>
               <div className="accountConnectBody">
                 <div className="connectArtwork" aria-hidden="true">◎</div>
                 <div className="accountConnectCopy">
-                  <h2>Bring your MT5 account into NoAds.</h2>
-                  <p>Connect your broker account once. NoAds will securely provision and operate the MT5 runtime for you. You will not need to install MetaTrader, configure an Expert Advisor or maintain a VPS.</p>
-                  <button type="button" className="connectButton" disabled>CONNECT MT5 ACCOUNT <span>COMING SOON</span></button>
+                  <h2>Your broker accounts, managed in one place.</h2>
+                  <p>Connect an MT5 trading account once. NoAds will handle the terminal environment, runtime credentials, monitoring and recovery behind the scenes. You will use this page to manage account access and review each connection's health.</p>
+                  <button type="button" className="connectButton" disabled aria-disabled="true">CONNECT MT5 ACCOUNT <span>SECURE SETUP IN DEVELOPMENT</span></button>
                 </div>
               </div>
-              <div className="accountNote">Broker credentials will only be collected when the secure connection flow and encrypted credential storage are ready. This prototype does not collect or store your MT5 password.</div>
+              <div className="accountNote">Account enrollment is intentionally unavailable until customer sign-in, tenant isolation and encrypted broker-credential storage are implemented. Do not enter broker credentials in this build.</div>
+            </section>
+
+            <section className="accountsStatusStrip" aria-label="MT5 account connection summary">
+              <div><small>CONNECTED</small><strong>0</strong></div>
+              <div><small>REQUIRES ATTENTION</small><strong>0</strong></div>
+              <div><small>EXECUTION</small><strong className="mutedValue">DISABLED</strong></div>
             </section>
 
             <section className="dataPanel accountListPanel">
               <div className="panelHeading mainPanelHeading">
-                <div><span>YOUR MT5 ACCOUNTS</span><p>Connected broker accounts and their current status will appear here.</p></div>
-                <span className="tinyTag">0 CONNECTED</span>
+                <div><span>YOUR MT5 ACCOUNTS</span><p>Each broker account and its runtime status will appear here.</p></div>
+                <span className="tinyTag">NO ACCOUNTS YET</span>
               </div>
               <div className="accountsEmpty">
                 <div className="accountsEmptyIcon">◎</div>
-                <strong>No MT5 accounts connected</strong>
-                <p>Once account connection is enabled, your broker, account balance, equity, margin, open positions and connection health will be shown here.</p>
+                <strong>No broker accounts have been added</strong>
+                <p>After secure enrollment is released, this list will show each account's broker, masked login, account type, balance and equity snapshot, connection health, last update and any action required.</p>
               </div>
+            </section>
+
+            <section className="dataPanel accountLifecyclePanel">
+              <div className="panelHeading mainPanelHeading">
+                <div><span>CONNECTION LIFECYCLE</span><p>How NoAds will report an account's actual state.</p></div>
+                <span className="tinyTag">STATUS DEFINITIONS</span>
+              </div>
+              <div className="lifecycleGrid">
+                <div><span className="lifecycleMark pending">01</span><strong>Provisioning</strong><p>NoAds is preparing an isolated terminal runtime.</p></div>
+                <div><span className="lifecycleMark pending">02</span><strong>Signing in</strong><p>The managed terminal is authenticating with the broker.</p></div>
+                <div><span className="lifecycleMark pending">03</span><strong>Synchronizing</strong><p>Broker identity and the first account snapshot are being verified.</p></div>
+                <div><span className="lifecycleMark online">04</span><strong>Online</strong><p>Broker identity is verified and the account snapshot is fresh.</p></div>
+                <div><span className="lifecycleMark attention">!</span><strong>Attention required</strong><p>Credentials, broker access or runtime health need intervention.</p></div>
+              </div>
+              <div className="accountFoot">A successful form submission will never be treated as a connected account. Online status requires broker login confirmation, matching account identity and a fresh broker snapshot.</div>
             </section>
           </section>
         )}
