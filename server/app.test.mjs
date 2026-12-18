@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { createApp } from './app.mjs';
 import { createBridge } from '../bridge/server.mjs';
 import { decryptCredential } from './credentialVault.mjs';
+import { requestManagedRuntime } from './managedRuntime.mjs';
 
 const WEBHOOK = 'test-webhook-token-that-is-at-least-32-chars';
 const ADMIN = 'test-admin-token-that-is-at-least-32-characters';
@@ -115,6 +116,7 @@ test('customer broker accounts are encrypted, tenant-isolated, and revocable', a
     body: { label: 'Primary demo', accountKind: 'demo', brokerServer: 'Broker-Demo', login: '12345678', password: 'synthetic-broker-password' } });
   assert.equal(create.status, 201);
   const created = await create.json();
+  const runtime = requestManagedRuntime(app.db, { tenantId: first.data.tenant.id, accountId: created.account.id, now: 1760000000000 });
   assert.equal(created.account.status, 'credentials_saved');
   assert.equal(JSON.stringify(created).includes('synthetic-broker-password'), false);
   const stored = app.db.prepare('SELECT * FROM customer_broker_accounts WHERE id = ?').get(created.account.id);
@@ -137,6 +139,12 @@ test('customer broker accounts are encrypted, tenant-isolated, and revocable', a
   assert.equal(after.credential_nonce, null);
   assert.equal(after.credential_ciphertext, null);
   assert.equal(after.credential_tag, null);
+  const fenced = app.db.prepare('SELECT state, broker_connected, failure_code FROM managed_runtimes WHERE id = ?').get(runtime.id);
+  assert.equal(fenced.state, 'blocked');
+  assert.equal(fenced.broker_connected, 0);
+  assert.equal(fenced.failure_code, 'account_revoked');
+  const cancelledTask = app.db.prepare('SELECT status FROM managed_runtime_tasks WHERE runtime_id = ?').get(runtime.id);
+  assert.equal(cancelledTask.status, 'cancelled');
 });
 
 test('customer broker account mutations require an allowed origin and session', async t => {
