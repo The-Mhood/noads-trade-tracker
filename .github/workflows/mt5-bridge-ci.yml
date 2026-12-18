@@ -54,6 +54,8 @@ jobs:
           node --check server/managedRuntime.test.mjs
           node --check server/managedRuntimeWorker.mjs
           node --check server/managedRuntimeWorker.test.mjs
+          node --check server/managedRuntimeWorkerService.mjs
+          node --check server/managedRuntimeWorkerService.test.mjs
           node --check scripts/setup-local-env.mjs
           node --check bridge/server.mjs
           node --check bridge/server.test.mjs
