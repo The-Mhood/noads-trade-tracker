@@ -194,7 +194,7 @@ export default function App() {
           </div>
           {activePage === 'accounts' ? (
             <button type="button" className="refreshButton" disabled title="The managed broker connection flow is the next implementation milestone">
-              CONNECT MT5 ACCOUNT
+              MT5 ENROLLMENT IN DEVELOPMENT
             </button>
           ) : activePage !== 'api' ? (
             <button type="button" className="refreshButton" onClick={() => void refresh(false)} disabled={busy || !isApiConnected}>
@@ -284,7 +284,7 @@ export default function App() {
                 <div className="accountConnectCopy">
                   <h2>Your broker accounts, managed in one place.</h2>
                   <p>Connect an MT5 trading account once. NoAds will handle the terminal environment, runtime credentials, monitoring and recovery behind the scenes. You will use this page to manage account access and review each connection's health.</p>
-                  <button type="button" className="connectButton" disabled aria-disabled="true">CONNECT MT5 ACCOUNT <span>SECURE SETUP IN DEVELOPMENT</span></button>
+                  <button type="button" className="connectButton" disabled aria-disabled="true" aria-label="Broker account enrollment is not available yet">BROKER ENROLLMENT <span>NOT AVAILABLE YET</span></button>
                 </div>
               </div>
               <div className="accountNote">Account enrollment is intentionally unavailable until customer sign-in, tenant isolation and encrypted broker-credential storage are implemented. Do not enter broker credentials in this build.</div>
