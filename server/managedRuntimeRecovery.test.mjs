@@ -234,7 +234,7 @@ test('exhausted health checks require operator review until the runtime snapshot
     FROM managed_runtimes WHERE id=?`).get(runtime.id);
   const fingerprint = JSON.stringify([
     row.state, row.provider, row.provider_instance_id, row.updated_at,
-    row.last_heartbeat_at, row.last_snapshot_at, row.broker_connected, row.revoked_at,
+    row.last_heartbeat_at, row.last_snapshot_at, row.broker_connected, null,
   ]);
   const dedupeKey = 'health:' + runtime.id + ':'
     + createHash('sha256').update(fingerprint).digest('hex');
