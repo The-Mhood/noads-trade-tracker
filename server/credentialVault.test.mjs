@@ -80,20 +80,34 @@ test('runtime credential rejects wrong tenant, worker, lease token and expired l
 });
 
 test('runtime credential rejects revoked accounts and fenced runtimes', async () => {
-  const { db, runtime, lease } = fixture();
-  const args = {
-    key: KEY, tenantId: 'tenant_a', runtimeId: runtime.id, taskId: lease.id,
-    leaseToken: lease.leaseToken, workerId: 'runtime-worker-1', now: NOW,
+  const revoked = fixture();
+  const revokedArgs = {
+    key: KEY, tenantId: 'tenant_a', runtimeId: revoked.runtime.id, taskId: revoked.lease.id,
+    leaseToken: revoked.lease.leaseToken, workerId: 'runtime-worker-1', now: NOW,
     useCredential: () => assert.fail('secret must not be delivered'),
   };
-  db.prepare("UPDATE customer_broker_accounts SET revoked_at = ? WHERE id = 'account_a'").run(new Date(NOW).toISOString());
-  await assert.rejects(withRuntimeBrokerCredential(db, args), /runtime_credential_not_available/);
-  db.prepare("UPDATE customer_broker_accounts SET revoked_at = NULL WHERE id = 'account_a'").run();
-  db.prepare("UPDATE managed_runtimes SET state = 'blocked' WHERE id = ?").run(runtime.id);
-  await assert.rejects(withRuntimeBrokerCredential(db, args), /runtime_credential_runtime_blocked/);
-  assert.equal(db.prepare('SELECT count(*) AS count FROM runtime_credential_access_events').get().count, 0);
-  db.close();
+  dbRevoke(revoked.db);
+  await assert.rejects(withRuntimeBrokerCredential(revoked.db, revokedArgs), /runtime_credential_not_available/);
+  assert.equal(revoked.db.prepare('SELECT count(*) AS count FROM runtime_credential_access_events').get().count, 0);
+  revoked.db.close();
+
+  const blocked = fixture();
+  const blockedArgs = {
+    key: KEY, tenantId: 'tenant_a', runtimeId: blocked.runtime.id, taskId: blocked.lease.id,
+    leaseToken: blocked.lease.leaseToken, workerId: 'runtime-worker-1', now: NOW,
+    useCredential: () => assert.fail('secret must not be delivered'),
+  };
+  blocked.db.prepare("UPDATE managed_runtimes SET state = 'blocked' WHERE id = ?").run(blocked.runtime.id);
+  await assert.rejects(withRuntimeBrokerCredential(blocked.db, blockedArgs), /runtime_credential_runtime_blocked/);
+  assert.equal(blocked.db.prepare('SELECT count(*) AS count FROM runtime_credential_access_events').get().count, 0);
+  blocked.db.close();
 });
+
+function dbRevoke(db) {
+  db.prepare(`UPDATE customer_broker_accounts SET revoked_at = ?,
+    credential_nonce = NULL, credential_ciphertext = NULL, credential_tag = NULL
+    WHERE id = 'account_a'`).run(new Date(NOW).toISOString());
+}
 
 test('credential envelope still authenticates tenant and account identity', () => {
   const encrypted = encryptCredential(KEY, 'credential', { tenantId: 'tenant_a', accountId: 'account_a' });
