@@ -2,7 +2,7 @@
 
 **Decision status:** On 2026-12-18 the owner confirmed that NoAds must host and operate execution. Customers must not own, configure or maintain a Windows computer, VPS, MetaTrader terminal or Expert Advisor. MT5 is the active execution target. MetaApi remains historical alternative evidence, not the active provider.
 
-**Canonical contract:** see [Product implementation roadmap](PRODUCT-IMPLEMENTATION-ROADMAP.md) and [Managed execution architecture](MANAGED-EXECUTION-ARCHITECTURE.md).
+**Canonical contract:** see [Product implementation roadmap](PRODUCT-IMPLEMENTATION-ROADMAP.md), [Managed execution architecture](MANAGED-EXECUTION-ARCHITECTURE.md), and [MT5 hosting topology spike decision](MT5-HOSTING-TOPOLOGY-SPIKE.md).
 
 ## Goal
 
@@ -30,7 +30,7 @@ TradingView account OAuth/password is not part of the integration. The customer 
 ## Runtime isolation and lifecycle
 
 - A managed runtime is bound to one broker account identity. The first implementation should use a distinct terminal data directory and process/security identity per account.
-- A hosting spike must compare one isolated VM per account against isolated terminal processes on a pooled host. Select based on evidence for isolation, reliability, capacity, provider terms and cost. Do not presume pooling is safe.
+- For the first hosted demo, the provisional topology is one dedicated Windows VM for one demo account. This is a validation boundary only; it does not settle production pooling or unit economics. A pooled-host design requires a separate isolation review and measured capacity/cost evidence. See [MT5 hosting topology spike decision](MT5-HOSTING-TOPOLOGY-SPIKE.md).
 - Runtime lifecycle: requested → provisioning → logging_in → synchronizing → online; recoverable transport/process failure → reconnecting; identity/authentication mismatch → action_required or error.
 - The runtime orchestrator must provision, start, stop, restart, health-check, update the EA, inject and rotate internal credentials, collect redacted logs/metrics, and deprovision.
 - On restart/reconnect, the runtime first reports identity and a read-only snapshot. The backend reconciles outstanding commands, pending orders, deals, positions, protection and history before authorizing new execution.
