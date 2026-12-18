@@ -200,7 +200,7 @@ test('account revocation immediately fences its managed runtime', () => {
 
 test('runtime provider contract requires lifecycle, secret injection and diagnostics operations', () => {
   const provider = Object.fromEntries([
-    'provision', 'start', 'stop', 'restart', 'health', 'installAgent',
+    'provision', 'findProvisionedResource', 'start', 'stop', 'restart', 'health', 'installAgent',
     'injectSecret', 'collectDiagnostics', 'destroy',
   ].map(method => [method, async () => ({ accepted: true })]));
   assert.equal(assertRuntimeProvider(provider), provider);
