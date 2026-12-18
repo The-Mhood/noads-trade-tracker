@@ -171,6 +171,7 @@ test('revoked or blocked runtimes permit only stop/destroy cleanup operations', 
     credential_nonce=NULL, credential_ciphertext=NULL, credential_tag=NULL WHERE id=?`)
     .run(new Date(NOW).toISOString(), 'account_a');
   db.prepare("UPDATE managed_runtimes SET state='blocked', broker_connected=0 WHERE id=?").run(runtime.id);
+  db.prepare("UPDATE managed_runtime_tasks SET status='cancelled' WHERE runtime_id=? AND action='provision'").run(runtime.id);
   const calls = [];
   const fake = provider({
     stop: async ({ assertActive }) => { assertActive(); calls.push('stop'); },
