@@ -17,3 +17,74 @@
 @media(max-width:1000px){.accountsPage{grid-template-columns:1fr}}
 @media(max-width:560px){.accountForm{grid-template-columns:1fr}.accountForm .connectButton{grid-column:auto}.accountCardTop{flex-direction:column}.accountMeta{flex-direction:column}.accountMetrics{grid-template-columns:1fr 1fr}}
 .accountActions{display:flex;justify-content:flex-end;margin-top:10px}.accountActions .filter{border-color:#343b47;background:#1b2029;color:#aab3c4}.accountActions .filter:disabled{opacity:.55;cursor:wait}
+
+
+/* Workspace navigation and page-level separation */
+.railNav{width:100%;display:flex;flex-direction:column;align-items:center;gap:15px}
+.railIcon{width:42px;height:42px;flex:0 0 42px;font:20px 'DM Mono',monospace;transition:color .18s ease,background .18s ease,border-color .18s ease}
+.railIcon:hover:not(.active){background:#151922;color:#cbd1dc}
+.railIcon[aria-current="page"]{box-shadow:inset 0 0 0 1px #d7ff5f24,0 5px 18px #0003}
+.railIcon:focus-visible{outline:1px solid #d7ff5f;outline-offset:3px}
+.railBottom{font-size:9px;letter-spacing:.08em}
+
+.statusDot.idle{background:#636b79;box-shadow:none}
+.statusDot.connecting{background:#e2ba61;box-shadow:0 0 10px #e2ba6150}
+.statusDot.error{background:#ed7d87;box-shadow:0 0 10px #ed7d8750}
+.connectionBadge{display:inline-flex;align-items:center;border:1px solid #343b47;border-radius:4px;padding:5px 7px;font:9px 'DM Mono',monospace;letter-spacing:.08em;color:#929baa;background:#171b23;white-space:nowrap}
+.connectionBadge.connected{border-color:#53662b;color:#d7ff5f;background:#202717}
+.connectionBadge.connecting{border-color:#68572e;color:#e2ba61;background:#292319}
+.connectionBadge.error{border-color:#663942;color:#f18a91;background:#2a171b}
+
+.overviewGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:15px}
+.overviewCardBody{padding:16px 17px 18px}
+.overviewStatus{display:flex;align-items:center;gap:9px;color:#e6e9ef;font-size:12px}
+.overviewStatus strong{font-weight:600}
+.overviewCardBody p{min-height:44px;margin:11px 0 13px;color:#818a99;font-size:11px;line-height:1.7}
+.textAction{padding:0;border:0;background:transparent;color:#d7ff5f;font:9px 'DM Mono',monospace;letter-spacing:.08em;cursor:pointer}
+.textAction:hover{color:#efffae}
+.textAction span{margin-left:5px}
+.overviewLatest{margin-top:15px}
+.latestSignalRow{display:flex;align-items:center;gap:18px;padding:16px 17px}
+.latestSignalRow>div{display:flex;flex-direction:column;gap:5px;flex:1}
+.latestSignalRow strong{font-size:14px}
+.latestSignalRow small,.latestSignalRow time{font:10px 'DM Mono',monospace;color:#818a99}
+.latestSignalRow time{margin-left:auto}
+
+.apiPage{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(280px,.85fr);gap:15px;align-items:start}
+.apiDescription{padding:15px 17px 0;color:#858e9d;font-size:11px;line-height:1.7;max-width:760px}
+.apiPage .connectionFields{grid-template-columns:minmax(170px,1fr) minmax(190px,1.1fr) auto}
+.apiPage .connectionFields .connectButton{grid-column:auto}
+.apiPage .connectionFoot{gap:12px;line-height:1.6}
+.apiError{margin:0 16px 15px}
+.apiStatusBody{padding:16px 17px;display:grid;gap:16px}
+.apiStatusBody>div{display:flex;flex-direction:column;gap:6px;min-width:0}
+.apiStatusBody small{font:9px 'DM Mono',monospace;color:#707987;letter-spacing:.1em}
+.apiStatusBody strong{font:11px 'DM Mono',monospace;color:#dce1e9;overflow-wrap:anywhere}
+
+.accountsPage{grid-template-columns:minmax(0,1fr);gap:15px}
+.accountConnectBody{display:flex;align-items:center;gap:22px;padding:25px 20px}
+.connectArtwork{width:76px;height:76px;flex:0 0 76px;border:1px solid #39422c;border-radius:17px;display:grid;place-items:center;color:#d7ff5f;background:radial-gradient(circle at center,#29351b 0,#141a12 68%);font:38px 'DM Mono',monospace;box-shadow:inset 0 0 25px #d7ff5f0b}
+.accountConnectCopy{min-width:0}
+.accountConnectCopy h2{font-size:20px;letter-spacing:-.035em;margin:0 0 8px}
+.accountConnectCopy p{max-width:700px;color:#858e9d;font-size:11px;line-height:1.75;margin:0 0 16px}
+.accountConnectCopy .connectButton{display:inline-flex;align-items:center;gap:12px}
+.accountConnectCopy .connectButton span{padding-left:11px;border-left:1px solid #6d5a2d;font-size:8px}
+.connectButton:disabled{opacity:.58;cursor:not-allowed;filter:saturate(.55)}
+.accountsConnectPanel .accountNote{padding:0 20px 17px;max-width:920px}
+.accountsEmpty{min-height:215px;padding:32px 22px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+.accountsEmptyIcon{width:48px;height:48px;display:grid;place-items:center;margin-bottom:13px;border:1px solid #303744;border-radius:12px;background:#171b23;color:#9cab70;font:23px 'DM Mono',monospace}
+.accountsEmpty strong{font-size:13px;color:#dce1e9}
+.accountsEmpty p{max-width:500px;margin:8px 0 0;color:#798292;font-size:11px;line-height:1.7}
+.refreshButton:disabled{opacity:.48;cursor:not-allowed;filter:saturate(.45)}
+
+@media(max-width:1000px){.apiPage{grid-template-columns:1fr}}
+@media(max-width:560px){
+  .overviewGrid{grid-template-columns:1fr}
+  .apiPage .connectionFields{grid-template-columns:1fr}
+  .apiPage .connectionFields .connectButton{grid-column:auto}
+  .apiStatusBody{grid-template-columns:1fr}
+  .accountConnectBody{align-items:flex-start;flex-direction:column;padding:20px}
+  .accountConnectCopy h2{font-size:18px}
+  .latestSignalRow{flex-wrap:wrap;gap:10px}
+  .latestSignalRow time{width:100%;margin-left:0}
+}
