@@ -1,84 +1,89 @@
-# Self-hosted MT5 Bridge — Engineering Plan
+# NoAds-Managed MT5 Runtime — Engineering Plan
 
-**Decision status:** Owner selected the self-hosted MT5 bridge as the preferred execution integration to build (2026-12-12). This is an engineering direction, not permission to place orders or claim production readiness. MetaApi POC-1 evidence remains separate and must not be relabeled PASS.
+**Decision status:** On 2026-12-18 the owner confirmed that NoAds must host and operate execution. Customers must not own, configure or maintain a Windows computer, VPS, MetaTrader terminal or Expert Advisor. MT5 is the active execution target. MetaApi remains historical alternative evidence, not the active provider.
+
+**Canonical contract:** see [Product implementation roadmap](PRODUCT-IMPLEMENTATION-ROADMAP.md) and [Managed execution architecture](MANAGED-EXECUTION-ARCHITECTURE.md).
 
 ## Goal
 
-Run a customer-owned MT5 terminal on a Windows VPS, with a project-owned Expert Advisor (EA) that communicates outbound over HTTPS with our bridge service. This removes MetaApi's hosted terminal from the execution path. The VPS/terminal/broker remain external availability dependencies; "always up" means supervised recovery and observable health, not a 100% uptime guarantee.
+NoAds receives TradingView alert webhooks, applies the customer's saved account selection and risk settings, and executes through NoAds-managed MT5 terminal runtimes. Customers configure the service from a phone, can turn their own devices off, and return later to review account/order status. The runtime remains operated by NoAds.
 
-## Proposed topology
+A cloud VM/VPS may be used internally to host MetaTrader terminal processes. That is an implementation detail and operating cost of NoAds, not a customer setup requirement.
 
-TradingView webhook → App backend (auth, dedupe, signal validation, risk + audit) → Bridge API + durable command queue ↔ outbound HTTPS poll / heartbeat / readback ↔ MT5 EA on Windows VPS → MT5 terminal → broker trade server.
+## Topology
 
-The EA initiates outbound requests; no inbound port is opened on the VPS. Each terminal is enrolled with a distinct bridge identity and secret. Secrets are stored outside source control and transmitted only over TLS. The bridge service must not accept arbitrary commands from the terminal or expose account credentials.
+Customer browser/mobile app → NoAds account/control plane → encrypted broker credential vault + account settings → runtime orchestrator → NoAds-managed MT5 terminal + NoAds EA → broker.
 
-## EA / bridge responsibilities
+TradingView alert service → public HTTPS webhook → validation/deduplication → per-account routing and risk → durable command queue → managed runtime → broker order → reconciliation/audit → customer dashboard.
 
-**EA (MQL5):**
-- Startup handshake; report terminal/account identity, broker server, terminal build, EA version, algo-trading state, and connection state.
-- Heartbeat and bounded polling with server-issued backoff.
-- Read and report account info, symbols/specifications, quotes, open orders, positions, and history snapshots with timestamps and cursor/coverage metadata.
-- Receive a command only after validating its account binding, expiry, unique id, allowed command type, and authentication.
-- Execute only allowlisted operations (initially read-only health/snapshot; later market/pending order, modify, cancel, close as individually gated capabilities).
-- Return request correlation id, MT5 retcode, order/deal/position tickets, and terminal readback. A timeout or lost acknowledgement is UNKNOWN, never an automatic retry.
-- On reconnect, reconcile outstanding command ids and account state before accepting new execution commands.
-- Fail closed on stale quote, trading disabled, disconnected terminal, incomplete state/history, invalid SL/TP, or identity mismatch.
+TradingView account OAuth/password is not part of the integration. The customer configures webhook alerts in TradingView. The webhook payload describes the trade; NoAds account settings determine which connected accounts receive it.
 
-**Bridge service (Node.js/TypeScript):**
-- Authenticated enrollment, heartbeat, snapshot ingest, command polling and acknowledgement endpoints.
-- Durable command lifecycle: queued → delivered → acknowledged → reconciled, or explicit unknown/rejected; idempotency key and uniqueness per account.
-- No blind retry of a command whose delivery/execution may have occurred.
-- Audit log with UTC timestamps and request IDs; redact credentials and secrets.
-- Health endpoint and metrics for terminal last-seen, broker connectivity, queue age, outstanding UNKNOWN commands, EA/version drift, and synchronization state.
-- Rate limits, TLS, strict schemas, per-account authorization, secret rotation/revocation, and admin kill switch.
-- Database-backed queue; never rely on in-memory queue as the only record.
+## Customer account connection
 
-## Availability and recovery
+- Customer signs into NoAds, selects Connect MT5 Account, and supplies broker/server, account login, trading authentication and an account label/type.
+- If a broker offers a documented supported authorization method later, it can be added behind the same credential-provider interface. Do not claim that MT5 provides universal broker OAuth.
+- The credential is transmitted to NoAds only over TLS, encrypted at rest, and available only to the provisioning/runtime service. It is never returned to the browser after submission, stored in browser persistence, included in telemetry or written to logs.
+- NoAds automatically creates the terminal/runtime identity and a random machine-to-machine bridge token. That token is never shown as a customer setup step.
+- The runtime logs into MT5 and reports its verified account login, broker server, connection state, trading permissions and fresh account snapshot.
+- The customer may disconnect, reconnect, rotate broker credentials or delete the connection. Deprovisioning must revoke runtime authority and securely remove the stored secret/data subject to the retention policy.
 
-- Windows VPS with reputable provider, fixed host identity, automatic OS restart policy, MT5 terminal auto-start, EA attached to intended chart, and Windows Task Scheduler/service watchdog.
-- Watchdog checks process existence and bridge heartbeat; restart terminal/EA on crash with bounded backoff. Do not restart-loop on broker auth errors.
-- Bridge API hosted separately with process supervision and managed durable database/backups.
-- Monitoring alerts when heartbeat is stale, broker disconnected, EA missing, queue stalls, or account state cannot be reconciled.
-- Recovery procedure: restore terminal, verify identity and synchronization, perform read-only snapshot, reconcile outstanding commands, then resume only after all safety gates clear.
-- Availability objectives and VPS/provider cost require explicit later decision; redundant terminals on one account can create duplicate execution risk and are not assumed.
+## Runtime isolation and lifecycle
 
-## Safety gates
+- A managed runtime is bound to one broker account identity. The first implementation should use a distinct terminal data directory and process/security identity per account.
+- A hosting spike must compare one isolated VM per account against isolated terminal processes on a pooled host. Select based on evidence for isolation, reliability, capacity, provider terms and cost. Do not presume pooling is safe.
+- Runtime lifecycle: requested → provisioning → logging_in → synchronizing → online; recoverable transport/process failure → reconnecting; identity/authentication mismatch → action_required or error.
+- The runtime orchestrator must provision, start, stop, restart, health-check, update the EA, inject and rotate internal credentials, collect redacted logs/metrics, and deprovision.
+- On restart/reconnect, the runtime first reports identity and a read-only snapshot. The backend reconciles outstanding commands, pending orders, deals, positions, protection and history before authorizing new execution.
+- Health signals include terminal process alive, broker connection, EA heartbeat/version, account identity, trading permission, snapshot age/coverage, command queue age and outstanding UNKNOWN states.
+- Watchdogs use bounded restart backoff and must not loop on invalid broker credentials. A terminal being process-alive is not enough to count the account as online.
 
-- Keep the existing canonical TradeInstruction, risk engine, idempotency, journal/audit, protection readback, account-wide exposure baseline, and UNKNOWN fencing.
-- EA is an execution adapter, not a second risk engine. Backend remains the source of policy; EA independently validates mechanical constraints and command binding.
-- Stop-loss remains mandatory for automated entries; broker-confirmed SL/TP readback required where the policy expects protection.
-- Initially implement and test **read-only bridge connectivity and snapshots only**. Execution commands are a separate stage requiring simulation/unit tests, code review, a demo account, explicit test authorization, and case-by-case review.
-- No live/prop account use, no real-money orders, no automated order retry after ambiguous outcomes.
-- Do not put MT5 passwords, bridge tokens, or private keys in Git, logs, chat, or frontend bundles.
+## EA and bridge responsibilities
+
+The current MQL5 EA/bridge remains the internal adapter foundation.
+
+**Current implemented capability:**
+- Per-terminal enrollment identity and machine-to-machine token.
+- Authenticated heartbeat, terminal inventory and account snapshot ingestion.
+- A read-only `read_snapshot` command.
+
+**Not implemented yet:**
+- Provisioning a terminal from customer credentials.
+- Managed host/runtime lifecycle and credential injection.
+- Per-account risk settings and symbol mappings.
+- Order placement, modification, cancellation, pending-order revision and broker readback.
+
+The EA is an execution adapter, not a second risk engine. The backend owns policy, account selection, sizing and command authorization. The EA independently enforces command binding, expiry, allowed command type and MT5 mechanical checks.
+
+## Risk and pending-order policy
+
+Each connected account has persistent settings: enabled/disabled selection, risk percentage, locked/current balance basis, locked reference balance, maximum lots per trade, maximum open positions, daily loss limit and explicit TradingView ticker-to-broker-symbol mapping.
+
+One TradingView signal fans out to every selected and enabled account, independently sized using each account's settings and broker data. The user does not choose risk or re-enter account information for each signal.
+
+**The original pending-order setting-change rule is retained:**
+- While an accepted pending order is unfilled, a relevant account-setting change updates the desired settings revision and triggers a managed cancel-and-replace workflow.
+- Serialize by account/setup. Request cancellation, then verify final broker cancellation and sufficiently complete zero-fill evidence before calculating and submitting a separately fenced replacement.
+- If a fill races cancellation, or partial fill/history/readback is ambiguous, mark UNKNOWN, fence the relevant exposure and reconcile. Never blindly resubmit or assume zero exposure.
+- Once filled, the actual execution and its risk/settings snapshot are locked. Future account-setting changes apply to new trades.
+
+## Security gates
+
+- Tenant-scoped authorization: every account, runtime, credential, setting, command and audit query is authorized against the owning customer.
+- Broker credentials: encrypted at rest with managed key/envelope encryption; secrets only decrypted in the narrowly scoped runtime service; no plaintext logs, traces, crash dumps or frontend bundles.
+- Internal terminal tokens: high entropy, service-to-runtime only, per runtime, revocable/rotatable.
+- TLS for all public and runtime service communication; strict request schemas, replay protection, rate limits, command expiry and durable idempotency.
+- Runtime isolation test must demonstrate that one tenant cannot inspect another account's terminal files, credentials, snapshots or command queue.
+- Global/account kill switches and UNKNOWN incident fences remain mandatory.
 
 ## Implementation sequence
 
-1. **Contract + threat model:** API schemas, enrollment/auth, command state machine, identity binding, replay/idempotency, data freshness and history completeness definitions.
-2. **Bridge service read-only slice:** health, authenticated heartbeat, poll, snapshot ingest; durable storage and unit/integration tests.
-3. **MQL5 EA read-only slice:** enrollment/heartbeat/poll, account identity, account/quote/order/position snapshots, reconnect behavior; test using MT5 Strategy Tester where applicable and compile with MetaEditor.
-4. **Operational packaging:** VPS bootstrap guide, terminal/EA watchdog, secure config, logs/metrics, recovery runbook.
-5. **Execution adapter behind disabled feature flag:** simulate commands first, then demo-only market and pending types incrementally. Reconcile broker state and independently review every test result.
-6. **Production gate:** resilience drills, reconnect and crash recovery, duplicate/replay tests, security review, audited broker finality/protection semantics, documented SLO and owner approval.
+1. **Architecture and threat model:** define customer identity, broker credential vault contract, runtime lifecycle, per-account isolation boundary, host-provider adapter and command protocol. Decide whether a VM pool or VM-per-account passes the security/cost tests.
+2. **Managed account connection:** implement customer auth, account ownership, encrypted credential lifecycle, connect/disconnect/revoke and account connection states. Keep terminal token invisible to customers.
+3. **Runtime orchestrator + demo spike:** launch one MT5 instance unattended in NoAds-controlled infrastructure, inject credentials safely, attach EA, verify the exact broker account, observe heartbeat/snapshot, restart and reconcile.
+4. **Account settings and risk:** persist settings and snapshots; implement symbol mapping, fan-out, sizing and original pending cancel/replace behavior.
+5. **Guarded demo execution:** add versioned market/limit/stop/modify/cancel commands and broker-confirmed readback; test race conditions, partial fills and UNKNOWN recovery.
+6. **Production operation:** HTTPS, durable storage/backups, monitoring, watchdog, incident response, capacity/cost/SLO review, security audit and demo end-to-end sign-off.
 
-## What this does not claim
+## Explicit non-claims
 
-This document does not assert the EA is compiled, the bridge is deployed, a broker is connected, orders are tested, or 24/7 uptime is achieved. Those are evidenced milestones, not assumptions.
-
-## TradingView-to-terminal behavior (implementation contract)
-
-There is no TradingView username/password or OAuth account connection in this v1 design. The user creates an alert in TradingView and supplies this product's generated public HTTPS webhook URL and a JSON alert message. TradingView sends an HTTP POST with the alert message as its body. The alert runs on TradingView's servers, so the chart page/device does not need to stay open. The service does not read TradingView's private charts or arbitrary manually drawn objects.
-
-For an entry that should become a broker-side pending order immediately, the alert must fire when the setup is **armed/created**, before price reaches the entry. The body must carry an explicit pending order type (limit or stop), entry, mandatory stop-loss and optional take-profit. The backend validates and sizes it, then the MT5 EA will eventually submit the pending order; MT5/broker holds it until the price trigger. An alert that fires only when price has already crossed entry is too late to pre-place that pending order.
-
-For current v1 risk policy, each connected account has a risk percentage and either a locked reference-balance or current-balance basis. A locked reference balance makes the derived monetary risk stable until the owner resets it (for example, 1% × $5,000 = $50). The currently ratified specification does not allow an arbitrary fixed-dollar risk override on each alert. Daily loss limit and max-lots are separate safety caps.
-
-The intended real workflow is:
-
-1. User enrolls an existing MT5 terminal/account through the app. Broker credentials remain inside the MetaTrader terminal; the platform stores a terminal identity and issued bridge token, not the broker password.
-2. A read-only EA heartbeat/snapshot verifies account login, broker server, balance/equity, quote, orders and positions. The UI must show disconnected until this data is actually observed.
-3. User configures per-account risk percentage/basis, max lot/open-position/daily-loss limits and TradingView-to-broker symbol mappings.
-4. A TradingView alert sends the canonical instruction. Each enabled connected account is independently mapped, risk-sized and margin-checked.
-5. For a pending instruction, the backend enqueues an account/terminal-bound order command. EA polls, submits to MT5, and reports the broker result. The platform verifies broker-stored entry, volume, SL/TP and resulting fill/position state before showing a confirmed outcome.
-6. A timeout, lost acknowledgement, partial fill, uncertain cancel or inconsistent readback becomes UNKNOWN/blocked and is reconciled. It is never blindly resubmitted.
-
-The current bridge implements only enrollment/heartbeat/snapshot foundation and the read_snapshot command. Steps 3–6 are not yet implemented. Do not label an account connected based only on an enrollment record or a successful local webhook.
+This plan does not mean the runtime has been deployed, customer broker credentials are stored, an account has connected to a hosted terminal, or orders have been sent. Those are separate milestones requiring evidence. No live/prop trading is enabled by this plan.
