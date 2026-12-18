@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import {
   initializeManagedRuntimeRegistry,
@@ -219,6 +219,55 @@ test('a changed connection field produces a distinct health task fingerprint', (
   assert.equal(second.status, 'queued');
   assert.notEqual(second.taskId, first.taskId);
   assert.equal(db.prepare('SELECT COUNT(*) AS count FROM managed_runtime_tasks').get().count, 3);
+  db.close();
+});
+
+test('exhausted health checks require operator review until the runtime snapshot changes', () => {
+  const { db, runtime, task } = fixture();
+  storeProviderIdentity(db, runtime.id);
+  completeProvisionTask(db, task.id);
+  makeOnline(db, runtime.id);
+  db.prepare('UPDATE managed_runtimes SET last_heartbeat_at = ? WHERE id = ?')
+    .run(new Date(NOW - 300_000).toISOString(), runtime.id);
+  const row = db.prepare(`SELECT state, provider, provider_instance_id, updated_at,
+    last_heartbeat_at, last_snapshot_at, broker_connected, revoked_at
+    FROM managed_runtimes WHERE id=?`).get(runtime.id);
+  const fingerprint = JSON.stringify([
+    row.state, row.provider, row.provider_instance_id, row.updated_at,
+    row.last_heartbeat_at, row.last_snapshot_at, row.broker_connected, row.revoked_at,
+  ]);
+  const dedupeKey = 'health:' + runtime.id + ':'
+    + createHash('sha256').update(fingerprint).digest('hex');
+  const failedTaskId = randomUUID();
+  const timestamp = new Date(NOW + 5).toISOString();
+  db.prepare(`INSERT INTO managed_runtime_tasks
+    (id, runtime_id, action, dedupe_key, status, attempt_count, max_attempts,
+      available_at, created_at, updated_at, completed_at, last_error_code)
+    VALUES (?, ?, 'health', ?, 'failed', 3, 3, ?, ?, ?, ?, 'provider_operation_failed')`)
+    .run(failedTaskId, runtime.id, dedupeKey, timestamp, timestamp, timestamp, timestamp);
+
+  const report = planManagedRuntimeRecovery({ db, now: NOW + 10 });
+  assert.equal(report.plans[0].recommendation, 'manual_review');
+  assert.equal(report.plans[0].reasonCode, 'health_check_attempts_exhausted');
+  assert.equal(report.plans[0].requiresOperator, true);
+
+  const noRepeat = queueManagedRuntimeHealthCheck({
+    db, tenantId: 'tenant_a', runtimeId: runtime.id, now: NOW + 10,
+  });
+  assert.equal(noRepeat.status, 'not_queued');
+  assert.equal(noRepeat.reasonCode, 'health_check_attempts_exhausted');
+  assert.equal(db.prepare(`SELECT COUNT(*) AS count FROM managed_runtime_tasks
+    WHERE runtime_id=? AND action='health'`).get(runtime.id).count, 1);
+
+  db.prepare('UPDATE managed_runtimes SET broker_connected=0, updated_at=? WHERE id=?')
+    .run(new Date(NOW + 20).toISOString(), runtime.id);
+  const refreshedPlan = planManagedRuntimeRecovery({ db, now: NOW + 30 });
+  assert.equal(refreshedPlan.plans[0].recommendation, 'health_check');
+  const retry = queueManagedRuntimeHealthCheck({
+    db, tenantId: 'tenant_a', runtimeId: runtime.id, now: NOW + 30,
+  });
+  assert.equal(retry.status, 'queued');
+  assert.notEqual(retry.taskId, failedTaskId);
   db.close();
 });
 
