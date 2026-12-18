@@ -69,11 +69,11 @@ export function planManagedRuntimeRecovery({
       ...base, recommendation, reasonCode, taskAction, requiresOperator,
     });
 
-    if (['blocked', 'stopping', 'stopped', 'destroyed'].includes(row.state)) {
-      return recommend('none', 'runtime_fenced_or_terminal');
-    }
     if (row.revoked_at) {
       return recommend('manual_review', 'account_revoked_requires_provider_cleanup', null, true);
+    }
+    if (['blocked', 'stopping', 'stopped', 'destroyed'].includes(row.state)) {
+      return recommend('none', 'runtime_fenced_or_terminal');
     }
     if (row.active_task_action) {
       return recommend('wait', 'runtime_task_already_active', row.active_task_action);
