@@ -134,7 +134,11 @@ async function invokeTask({ db, provider, task, workerId, credentialKey, now }) 
 
   if (task.action === 'provision') {
     if (!credentialKey) throw Object.assign(new Error('broker_credentials_key_missing'), { code: 'broker_credentials_key_missing' });
-    const provisioned = await provider.provision({ runtime, operation, assertActive: fence });
+    // Recover a provider-accepted create before attempting another create. The adapter
+    // must query by the stable idempotency key and verify exact NoAds ownership tags.
+    const recovered = await provider.findProvisionedResource({ runtime, operation, assertActive: fence });
+    fence();
+    const provisioned = recovered ?? await provider.provision({ runtime, operation, assertActive: fence });
     fence();
     persistProvisionedInstance(db, { runtime, task, workerId, provisioned, now: now() });
     const provisionedRuntime = getManagedRuntime(db, { tenantId: runtime.tenantId, runtimeId: runtime.id });
