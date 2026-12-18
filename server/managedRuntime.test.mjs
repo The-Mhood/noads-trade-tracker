@@ -72,6 +72,19 @@ test('runtime task leases are exclusive, expire safely and fence stale workers',
   db.close();
 });
 
+test('an expired final lease is marked failed instead of remaining stuck', () => {
+  const db = fixture();
+  const runtime = requestManagedRuntime(db, { tenantId: 'tenant_a', accountId: 'account_a', now: NOW });
+  db.prepare("UPDATE managed_runtime_tasks SET max_attempts = 1 WHERE runtime_id = ?").run(runtime.id);
+  const lease = claimManagedRuntimeTask(db, { workerId: 'worker-a', now: NOW, leaseMs: 1000 });
+  assert.ok(lease);
+  assert.equal(claimManagedRuntimeTask(db, { workerId: 'worker-b', now: NOW + 1000 }), null);
+  const task = listManagedRuntimeTasks(db, { tenantId: 'tenant_a', runtimeId: runtime.id })[0];
+  assert.equal(task.status, 'failed');
+  assert.equal(task.lastErrorCode, 'worker_lease_expired');
+  db.close();
+});
+
 test('runtime task failures retry with bounded attempts then become terminal', () => {
   const db = fixture();
   const runtime = requestManagedRuntime(db, { tenantId: 'tenant_a', accountId: 'account_a', now: NOW });
@@ -178,6 +191,7 @@ test('account revocation immediately fences its managed runtime', () => {
   assert.equal(blocked.state, 'blocked');
   assert.equal(blocked.brokerConnected, false);
   assert.equal(blocked.failureCode, 'account_revoked');
+  assert.equal(listManagedRuntimeTasks(db, { tenantId: 'tenant_a', runtimeId: runtime.id })[0].status, 'cancelled');
   assert.equal(blockManagedRuntimeForAccount(db, {
     tenantId: 'tenant_b', accountId: 'account_a', now: NOW + 2000,
   }), 0);
