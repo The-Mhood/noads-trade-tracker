@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 const DEFAULT_HEARTBEAT_MAX_AGE_MS = 120_000;
 const DEFAULT_SNAPSHOT_MAX_AGE_MS = 120_000;
@@ -202,10 +202,10 @@ export function queueManagedRuntimeHealthCheck({
     };
   }
 
-  const dedupeKey = [
-    'health', runtimeId, before.state, before.updated_at,
-    before.last_heartbeat_at ?? 'none', before.last_snapshot_at ?? 'none',
-  ].join(':');
+  const snapshotHash = createHash('sha256')
+    .update(runtimeFingerprint(before))
+    .digest('hex');
+  const dedupeKey = 'health:' + runtimeId + ':' + snapshotHash;
   const timestamp = new Date(now).toISOString();
 
   db.exec('BEGIN IMMEDIATE');
