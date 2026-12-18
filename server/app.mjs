@@ -47,8 +47,6 @@ export function createApp({ dbPath = './app.sqlite', webhookToken, adminToken, b
   `);
   const insertAudit = db.prepare('INSERT INTO signal_audit_events (id, signal_id, occurred_at, event_type, http_status, reason) VALUES (?, ?, ?, ?, ?, ?)');
   const accountMetadata = db.prepare('SELECT label, account_kind, created_at FROM terminal_account_metadata WHERE terminal_id = ?');
-  const saveAccountMetadata = db.prepare(`INSERT INTO terminal_account_metadata (terminal_id, label, account_kind, created_at)
-    VALUES (?, ?, ?, ?) ON CONFLICT(terminal_id) DO UPDATE SET label=excluded.label, account_kind=excluded.account_kind`);
   const normalizedBridgeBaseUrl = bridgeBaseUrl.replace(/\/+$/, '');
   async function bridgeRequest(path, { method = 'GET', body } = {}) {
     if (!bridgeEnrollmentToken) return { configured: false };
