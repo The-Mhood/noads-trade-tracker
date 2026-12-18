@@ -6,6 +6,7 @@ See also:
 - [Product implementation roadmap](PRODUCT-IMPLEMENTATION-ROADMAP.md)
 - [Main architecture](ARCHITECTURE.md)
 - [Managed MT5 runtime engineering plan](SELF-HOSTED-MT5-BRIDGE.md)
+- [MT5 hosting topology spike decision](MT5-HOSTING-TOPOLOGY-SPIKE.md)
 
 ## Owner-confirmed product behaviour
 
@@ -71,7 +72,7 @@ The backend now contains a provider-neutral lifecycle registry. Runtime records 
 
 An account may enter `online` only when the runtime reports the exact saved broker login and server, broker connectivity is true, and both heartbeat and account snapshot timestamps are fresh. Revoking a broker account immediately fences its registered runtime in the control plane. Provider-side stop, secret revocation and destruction still require the future orchestrator worker/provider adapter.
 
-Start with strict account isolation: separate terminal data directory, process/security identity, credential access and command scope per connected account. A hosting spike must compare VM-per-account with an isolated pooled-worker model. Do not assume shared MT5 terminal processes or shared data folders are safe.
+Start with strict account isolation: separate terminal data directory, process/security identity, credential access and command scope per connected account. For the first hosted demo, use one dedicated Windows VM for one demo account; this is a provisional validation boundary, not a final cost or scale decision. Do not pool customer terminals on a shared host until a separate isolation review and measured capacity/cost tests pass. See the [hosting topology spike decision](MT5-HOSTING-TOPOLOGY-SPIKE.md). Do not assume shared MT5 terminal processes or shared data folders are safe.
 
 A restart does not resume order sends immediately. Reconcile command IDs, broker orders/deals/positions, SL/TP, open exposure and history first. Any UNKNOWN or contradictory state remains fenced.
 
