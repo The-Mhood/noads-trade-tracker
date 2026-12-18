@@ -207,6 +207,72 @@ test('admin signal detail is authenticated and limit is bounded', async t => {
   assert.equal((await request('/v1/signals?limit=101', { token: ADMIN })).status, 400);
 });
 
+test('admin runtime inventory and health-check request are authenticated and secret-free', async t => {
+  const { request, app } = await fixture(t);
+  const origin = 'http://127.0.0.1:5173';
+  const registration = await request('/v1/auth/register', {
+    method: 'POST', origin, registrationToken: CUSTOMER_REGISTRATION,
+    body: {
+      email: 'runtime-operator-test@example.com',
+      password: 'a-long-test-password-123',
+      tenantName: 'Runtime Test',
+    },
+  });
+  assert.equal(registration.status, 201);
+  const registered = await registration.json();
+  const cookie = registration.headers.get('set-cookie').split(';')[0];
+  const accountResponse = await request('/v1/customer/accounts', {
+    method: 'POST', origin, cookie,
+    body: {
+      label: 'Synthetic demo',
+      accountKind: 'demo',
+      brokerServer: 'Broker-Demo',
+      login: '12345678',
+      password: 'synthetic-health-endpoint-password',
+    },
+  });
+  assert.equal(accountResponse.status, 201);
+  const account = (await accountResponse.json()).account;
+  const runtime = requestManagedRuntime(app.db, {
+    tenantId: registered.tenant.id, accountId: account.id, now: 1760000000000,
+  });
+
+  app.db.prepare(`UPDATE managed_runtimes SET state='disconnected',
+    provider='synthetic', provider_instance_id='operator-test-instance',
+    region='test-region', updated_at=? WHERE id=?`)
+    .run(new Date(1760000000000).toISOString(), runtime.id);
+  app.db.prepare(`UPDATE managed_runtime_tasks SET status='succeeded',
+    completed_at=?, updated_at=? WHERE runtime_id=? AND action='provision'`)
+    .run(new Date(1760000000000).toISOString(), new Date(1760000000000).toISOString(), runtime.id);
+
+  assert.equal((await request('/v1/admin/managed-runtimes')).status, 401);
+  const inventoryResponse = await request('/v1/admin/managed-runtimes?limit=10', { token: ADMIN });
+  assert.equal(inventoryResponse.status, 200);
+  const inventory = await inventoryResponse.json();
+  assert.equal(inventory.inspected, 1);
+  assert.equal(inventory.runtimes[0].runtimeId, runtime.id);
+  assert.equal(inventory.runtimes[0].recovery.recommendation, 'health_check');
+  assert.equal(inventory.runtimes[0].latestTask.action, 'provision');
+  assert.equal(JSON.stringify(inventory).includes('synthetic-health-endpoint-password'), false);
+  assert.equal(JSON.stringify(inventory).includes('credential_ciphertext'), false);
+  assert.equal((await request('/v1/admin/managed-runtimes?limit=101', { token: ADMIN })).status, 400);
+
+  const healthPath = '/v1/admin/managed-runtimes/' + runtime.id + '/health-check';
+  assert.equal((await request(healthPath, { method: 'POST' })).status, 401);
+  const queued = await request(healthPath, { method: 'POST', token: ADMIN });
+  assert.equal(queued.status, 202);
+  const first = await queued.json();
+  assert.equal(first.status, 'queued');
+  assert.equal(first.taskAction, 'health');
+  const repeated = await request(healthPath, { method: 'POST', token: ADMIN });
+  assert.equal(repeated.status, 200);
+  const second = await repeated.json();
+  assert.equal(second.status, 'already_active');
+  assert.equal(second.taskId, first.taskId);
+  assert.equal(app.db.prepare(`SELECT COUNT(*) AS count FROM managed_runtime_tasks
+    WHERE runtime_id=? AND action='health'`).get(runtime.id).count, 1);
+});
+
 test('internal managed runtime inventory is read-only through the customer API', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'noads-managed-runtime-'));
   const bridgeToken = 'test-bridge-enrollment-secret-at-least-32-chars';
