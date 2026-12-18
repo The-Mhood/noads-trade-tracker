@@ -158,7 +158,6 @@ test('revoked and blocked runtimes remain visible for provider cleanup review', 
   blockManagedRuntimeForAccount(db, {
     tenantId: 'tenant_a', accountId: 'account_a', reason: 'account_revoked', now: NOW + 2,
   });
-  completeProvisionTask(db, task.id);
   const report = planManagedRuntimeRecovery({ db, now: NOW + 10 });
   assert.equal(report.plans[0].state, 'blocked');
   assert.equal(report.plans[0].recommendation, 'manual_review');
