@@ -63,6 +63,58 @@ function assertTaskFence(db, { task, workerId, now }) {
   }
 }
 
+function providerOperation(task, runtime) {
+  return Object.freeze({
+    idempotencyKey: `noads:${runtime.id}:${task.id}`,
+    runtimeId: runtime.id,
+    taskId: task.id,
+    action: task.action,
+    attempt: task.attemptCount,
+    resourceTags: Object.freeze({
+      managedBy: 'noads',
+      runtimeId: runtime.id,
+      taskId: task.id,
+    }),
+  });
+}
+
+function persistProvisionedInstance(db, { runtime, task, workerId, provisioned, now }) {
+  if (!provisioned || typeof provisioned !== 'object' || Array.isArray(provisioned)
+    || typeof provisioned.provider !== 'string' || !/^[a-z0-9_-]{2,40}$/.test(provisioned.provider)
+    || typeof provisioned.providerInstanceId !== 'string'
+    || !/^[A-Za-z0-9._:-]{1,200}$/.test(provisioned.providerInstanceId)
+    || (provisioned.region !== undefined && (typeof provisioned.region !== 'string'
+      || !/^[A-Za-z0-9._:-]{1,100}$/.test(provisioned.region)))
+    || Object.keys(provisioned).some(key => !['provider', 'providerInstanceId', 'region'].includes(key))) {
+    const error = new Error('invalid_provider_provision_result');
+    error.code = 'invalid_provider_provision_result';
+    throw error;
+  }
+  const result = db.prepare(`UPDATE managed_runtimes
+    SET provider = ?, provider_instance_id = ?, region = ?, updated_at = ?
+    WHERE id = ? AND tenant_id = ? AND state = 'provisioning'
+      AND EXISTS (
+        SELECT 1 FROM managed_runtime_tasks task
+        JOIN customer_broker_accounts account ON account.id = ?
+          AND account.tenant_id = ?
+        WHERE task.id = ? AND task.runtime_id = managed_runtimes.id
+          AND task.status = 'leased' AND task.lease_owner = ?
+          AND task.lease_token = ? AND task.lease_expires_at > ?
+          AND account.revoked_at IS NULL
+      )`).run(
+    provisioned.provider, provisioned.providerInstanceId, provisioned.region ?? null,
+    new Date(now).toISOString(), runtime.id, runtime.tenantId,
+    runtime.accountId, runtime.tenantId, task.id, workerId, task.leaseToken,
+    new Date(now).toISOString(),
+  );
+  if (Number(result.changes) !== 1) {
+    const error = new Error('runtime_execution_fenced');
+    error.code = 'runtime_execution_fenced';
+    error.status = 409;
+    throw error;
+  }
+}
+
 async function invokeTask({ db, provider, task, workerId, credentialKey, now }) {
   const context = loadTaskContext(db, task.id);
   if (!context) throw Object.assign(new Error('runtime_task_context_missing'), { code: 'runtime_task_context_missing' });
@@ -70,6 +122,7 @@ async function invokeTask({ db, provider, task, workerId, credentialKey, now }) 
   if (!runtime) throw Object.assign(new Error('runtime_not_found'), { code: 'runtime_not_found' });
 
   const fence = () => assertTaskFence(db, { task, workerId, now: now() });
+  const operation = providerOperation(task, runtime);
   fence();
 
   if (task.action === 'provision' && runtime.state === 'requested') {
@@ -81,12 +134,14 @@ async function invokeTask({ db, provider, task, workerId, credentialKey, now }) 
 
   if (task.action === 'provision') {
     if (!credentialKey) throw Object.assign(new Error('broker_credentials_key_missing'), { code: 'broker_credentials_key_missing' });
-    const provisioned = await provider.provision({ runtime });
+    const provisioned = await provider.provision({ runtime, operation, assertActive: fence });
     fence();
+    persistProvisionedInstance(db, { runtime, task, workerId, provisioned, now: now() });
+    const provisionedRuntime = getManagedRuntime(db, { tenantId: runtime.tenantId, runtimeId: runtime.id });
     await withRuntimeBrokerCredential(db, {
       key: credentialKey, tenantId: runtime.tenantId, runtimeId: runtime.id,
       taskId: task.id, leaseToken: task.leaseToken, workerId, now: now(),
-      useCredential: credential => provider.injectSecret({ runtime, provisioned, credential, assertActive: fence }),
+      useCredential: credential => provider.injectSecret({ runtime: provisionedRuntime, provisioned, operation, credential, assertActive: fence }),
     });
     fence();
     return;
@@ -97,7 +152,7 @@ async function invokeTask({ db, provider, task, workerId, credentialKey, now }) 
     await withRuntimeBrokerCredential(db, {
       key: credentialKey, tenantId: runtime.tenantId, runtimeId: runtime.id,
       taskId: task.id, leaseToken: task.leaseToken, workerId, now: now(),
-      useCredential: credential => provider.injectSecret({ runtime, credential, assertActive: fence }),
+      useCredential: credential => provider.injectSecret({ runtime, operation, credential, assertActive: fence }),
     });
     fence();
     return;
@@ -105,7 +160,7 @@ async function invokeTask({ db, provider, task, workerId, credentialKey, now }) 
 
   const method = PROVIDER_METHODS[task.action];
   if (!method) throw Object.assign(new Error('unsupported_runtime_task_action'), { code: 'unsupported_runtime_task_action' });
-  await provider[method]({ runtime, assertActive: fence });
+  await provider[method]({ runtime, operation, assertActive: fence });
   fence();
 }
 
