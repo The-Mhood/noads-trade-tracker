@@ -159,3 +159,11 @@ The provider adapter may expose a bounded `listManagedResources({ managedBy: 'no
 Inventory records are strictly allowlisted and bounded. Malformed records, unexpected fields, missing ownership tags or an oversized inventory fail closed. Duplicate provider identities are explicitly flagged. The inspector is read-only: it never adopts a resource, changes runtime state, stops a VM or deletes infrastructure. Recoverable candidates must still pass the existing lease-fenced `findProvisionedResource` path before NoAds persists their identity or injects broker credentials. Untracked resources require manual investigation and separate authorization before any cleanup design is considered.
 
 The synthetic tests validate classification and prove the database remains unchanged. They do not validate a real provider's inventory completeness, tag integrity, consistency guarantees or API pagination behavior.
+
+## Read-only runtime recovery planning
+
+The backend now includes a recovery planner that reads the runtime registry, account revocation state, active task queue and persisted provider identity. It reports whether a runtime needs no action, should wait for an existing task, should receive a provider health inspection, or requires operator review.
+
+The planner recommends a health inspection for disconnected/reconnecting/error runtimes with a known provider identity, and for online runtimes whose broker connection, heartbeat or snapshot is no longer healthy/fresh. It suppresses duplicate recommendations while a task is queued or leased. Provisioning that has exhausted retries, is stale without a provider identity, or reports success without a persisted identity is routed to operator review rather than blindly reprovisioned. Revoked accounts are explicitly marked for provider cleanup review.
+
+This component is strictly read-only: it does not enqueue tasks, change lifecycle state, call a provider, or access credentials. A future executor must create a separately authorized durable task and continue to use the existing task lease, account revocation and provider-side `assertActive()` fences. A health response alone is not sufficient to mark a runtime online; exact broker identity plus fresh heartbeat and account snapshot remain mandatory.
