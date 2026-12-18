@@ -9,14 +9,14 @@ export const RUNTIME_STATES = Object.freeze([
 const TRANSITIONS = Object.freeze({
   requested: new Set(['provisioning', 'blocked', 'error', 'stopped']),
   provisioning: new Set(['logging_in', 'reconnecting', 'action_required', 'blocked', 'error', 'stopping']),
-  logging_in: new Set(['synchronizing', 'reconnecting', 'action_required', 'blocked', 'error', 'stopping']),
-  synchronizing: new Set(['online', 'reconnecting', 'action_required', 'blocked', 'error', 'stopping']),
-  online: new Set(['reconnecting', 'disconnected', 'blocked', 'error', 'stopping']),
-  reconnecting: new Set(['provisioning', 'logging_in', 'synchronizing', 'online', 'action_required', 'blocked', 'error', 'stopping']),
+  logging_in: new Set(['synchronizing', 'reconnecting', 'disconnected', 'action_required', 'blocked', 'error', 'stopping']),
+  synchronizing: new Set(['online', 'reconnecting', 'disconnected', 'action_required', 'blocked', 'error', 'stopping']),
+  online: new Set(['reconnecting', 'disconnected', 'action_required', 'blocked', 'error', 'stopping']),
+  reconnecting: new Set(['provisioning', 'logging_in', 'synchronizing', 'online', 'disconnected', 'action_required', 'blocked', 'error', 'stopping']),
   action_required: new Set(['provisioning', 'logging_in', 'blocked', 'stopping']),
-  disconnected: new Set(['reconnecting', 'blocked', 'stopping']),
+  disconnected: new Set(['reconnecting', 'action_required', 'blocked', 'stopping']),
   blocked: new Set(['stopping', 'stopped']),
-  error: new Set(['provisioning', 'blocked', 'stopping']),
+  error: new Set(['provisioning', 'reconnecting', 'disconnected', 'action_required', 'blocked', 'stopping']),
   stopping: new Set(['stopped', 'error']),
   stopped: new Set(['provisioning', 'destroyed']),
   destroyed: new Set(),
@@ -320,6 +320,191 @@ export function transitionManagedRuntime(db, {
     WHERE id = ? AND tenant_id = ? AND state = ?`).run(...values);
   if (Number(result.changes) !== 1) throw new RuntimeError('runtime_state_conflict', 409);
   return runtimeById(db, tenantId, runtimeId);
+}
+
+function validateHealthReport(report, now) {
+  const required = [
+    'terminalReachable', 'brokerLogin', 'brokerServer', 'brokerConnected',
+    'lastHeartbeatAt', 'lastSnapshotAt',
+  ];
+  const allowed = new Set([...required, 'terminalBuild', 'eaVersion']);
+  if (!report || typeof report !== 'object' || Array.isArray(report)
+    || required.some(key => !Object.hasOwn(report, key))
+    || Object.keys(report).some(key => !allowed.has(key))
+    || typeof report.terminalReachable !== 'boolean'
+    || typeof report.brokerConnected !== 'boolean'
+    || (report.brokerConnected && !report.terminalReachable)) {
+    throw new RuntimeError('invalid_runtime_health_report');
+  }
+
+  const validateText = (value, nullable = true) => {
+    if (value === null && nullable) return null;
+    if (typeof value !== 'string' || value.length < 1 || value.length > 200
+      || /[\u0000-\u001f\u007f]/.test(value)) {
+      throw new RuntimeError('invalid_runtime_health_report');
+    }
+    return value;
+  };
+  const validateTimestamp = value => {
+    if (value === null) return null;
+    if (typeof value !== 'string' || value.length > 40) {
+      throw new RuntimeError('invalid_runtime_health_report');
+    }
+    const parsed = Date.parse(value);
+    if (!Number.isFinite(parsed) || parsed > now || new Date(parsed).toISOString() !== value) {
+      throw new RuntimeError('invalid_runtime_health_report');
+    }
+    return value;
+  };
+
+  return {
+    terminalReachable: report.terminalReachable,
+    brokerLogin: validateText(report.brokerLogin),
+    brokerServer: validateText(report.brokerServer),
+    brokerConnected: report.brokerConnected,
+    lastHeartbeatAt: validateTimestamp(report.lastHeartbeatAt),
+    lastSnapshotAt: validateTimestamp(report.lastSnapshotAt),
+    ...(Object.hasOwn(report, 'terminalBuild') ? { terminalBuild: validateText(report.terminalBuild) } : {}),
+    ...(Object.hasOwn(report, 'eaVersion') ? { eaVersion: validateText(report.eaVersion) } : {}),
+  };
+}
+
+/**
+ * Persist a provider health observation only while the exact health task lease remains
+ * current and the owning broker account remains active. Provider-reported state cannot
+ * bypass broker identity or heartbeat/snapshot freshness checks for the online state.
+ */
+export function applyManagedRuntimeHealthReport(db, {
+  tenantId, runtimeId, taskId, leaseToken, workerId, expectedState,
+  expectedUpdatedAt, expectedProviderInstanceId, report, now = Date.now(),
+  snapshotMaxAgeMs = 120_000,
+}) {
+  if (!db || typeof db.prepare !== 'function'
+    || typeof tenantId !== 'string' || !tenantId
+    || typeof runtimeId !== 'string' || !runtimeId
+    || typeof taskId !== 'string' || !taskId
+    || typeof leaseToken !== 'string' || !leaseToken
+    || typeof workerId !== 'string' || !workerId
+    || typeof expectedState !== 'string' || !expectedState
+    || typeof expectedUpdatedAt !== 'string' || !expectedUpdatedAt
+    || typeof expectedProviderInstanceId !== 'string' || !expectedProviderInstanceId
+    || !Number.isFinite(now) || !Number.isInteger(snapshotMaxAgeMs)
+    || snapshotMaxAgeMs < 1_000 || snapshotMaxAgeMs > 86_400_000) {
+    throw new RuntimeError('invalid_runtime_health_input');
+  }
+
+  const health = validateHealthReport(report, now);
+  const timestamp = new Date(now).toISOString();
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const current = db.prepare(`SELECT runtime.state, runtime.updated_at,
+        runtime.provider, runtime.provider_instance_id, account.login AS expected_login,
+        account.broker_server AS expected_server, account.revoked_at,
+        task.status AS task_status, task.action AS task_action,
+        task.lease_owner, task.lease_token, task.lease_expires_at
+      FROM managed_runtimes runtime
+      JOIN customer_broker_accounts account ON account.id = runtime.account_id
+        AND account.tenant_id = runtime.tenant_id
+      JOIN managed_runtime_tasks task ON task.runtime_id = runtime.id
+      WHERE runtime.id = ? AND runtime.tenant_id = ? AND task.id = ?`)
+      .get(runtimeId, tenantId, taskId);
+
+    if (!current || current.task_action !== 'health' || current.task_status !== 'leased'
+      || current.lease_owner !== workerId || current.lease_token !== leaseToken
+      || !current.lease_expires_at || Date.parse(current.lease_expires_at) <= now
+      || current.revoked_at || !current.provider || !current.provider_instance_id
+      || current.state !== expectedState || current.updated_at !== expectedUpdatedAt
+      || current.provider_instance_id !== expectedProviderInstanceId
+      || !['online', 'reconnecting', 'disconnected', 'error', 'logging_in', 'synchronizing'].includes(current.state)) {
+      throw new RuntimeError('runtime_execution_fenced', 409);
+    }
+
+    const identityMatches = health.brokerLogin === current.expected_login
+      && health.brokerServer === current.expected_server;
+    const heartbeatTime = health.lastHeartbeatAt === null ? NaN : Date.parse(health.lastHeartbeatAt);
+    const snapshotTime = health.lastSnapshotAt === null ? NaN : Date.parse(health.lastSnapshotAt);
+    const fresh = Number.isFinite(heartbeatTime) && heartbeatTime <= now
+      && now - heartbeatTime <= snapshotMaxAgeMs
+      && Number.isFinite(snapshotTime) && snapshotTime <= now
+      && now - snapshotTime <= snapshotMaxAgeMs;
+
+    let targetState;
+    let failureCode = null;
+    if (health.brokerConnected && !identityMatches) {
+      targetState = 'action_required';
+      failureCode = 'broker_identity_mismatch';
+    } else if (!health.terminalReachable || !health.brokerConnected) {
+      targetState = 'disconnected';
+      failureCode = 'provider_reported_disconnected';
+    } else if (!fresh) {
+      targetState = 'reconnecting';
+      failureCode = 'runtime_health_stale';
+    } else {
+      targetState = 'online';
+    }
+
+    const path = [];
+    let state = current.state;
+    if (state === targetState) {
+      path.push(targetState);
+    } else if (targetState === 'online' && ['disconnected', 'error'].includes(state)) {
+      path.push('reconnecting', 'online');
+    } else if (targetState === 'online' && state === 'logging_in') {
+      path.push('synchronizing', 'online');
+    } else if (TRANSITIONS[state]?.has(targetState)) {
+      path.push(targetState);
+    } else {
+      throw new RuntimeError('invalid_runtime_health_transition', 409);
+    }
+
+    const metadata = {
+      broker_login: health.brokerLogin,
+      broker_server: health.brokerServer,
+      broker_connected: Number(health.brokerConnected),
+      last_heartbeat_at: health.lastHeartbeatAt,
+      last_snapshot_at: health.lastSnapshotAt,
+      failure_code: failureCode,
+    };
+    if (Object.hasOwn(health, 'terminalBuild')) metadata.terminal_build = health.terminalBuild;
+    if (Object.hasOwn(health, 'eaVersion')) metadata.ea_version = health.eaVersion;
+    const columns = Object.keys(metadata);
+    const assignments = columns.map(column => column + ' = ?');
+    assignments.push('state = ?', 'updated_at = ?');
+
+    for (let index = 0; index < path.length; index += 1) {
+      const nextState = path[index];
+      const values = [
+        ...(index === path.length - 1 ? columns.map(column => metadata[column]) : []),
+        nextState, timestamp, runtimeId, tenantId, state,
+        taskId, workerId, leaseToken, timestamp,
+      ];
+      const setClause = index === path.length - 1
+        ? assignments.join(', ')
+        : 'state = ?, updated_at = ?';
+      const result = db.prepare(`UPDATE managed_runtimes SET ${setClause}
+        WHERE id = ? AND tenant_id = ? AND state = ?
+          AND EXISTS (
+            SELECT 1 FROM managed_runtime_tasks task
+            JOIN customer_broker_accounts account ON account.id = managed_runtimes.account_id
+              AND account.tenant_id = managed_runtimes.tenant_id
+            WHERE task.id = ? AND task.runtime_id = managed_runtimes.id
+              AND task.action = 'health' AND task.status = 'leased'
+              AND task.lease_owner = ? AND task.lease_token = ?
+              AND task.lease_expires_at > ? AND account.revoked_at IS NULL
+          )`).run(...values);
+      if (Number(result.changes) !== 1) throw new RuntimeError('runtime_execution_fenced', 409);
+      state = nextState;
+    }
+
+    db.exec('COMMIT');
+    return {
+      runtimeId, previousState: current.state, state: targetState,
+      brokerConnected: health.brokerConnected, identityMatches, fresh,
+    };
+  } catch (error) {
+    try { db.exec('ROLLBACK'); } catch { /* Transaction may already be closed. */ }
+    throw error;
+  }
 }
 
 const PROVIDER_METHODS = Object.freeze([
