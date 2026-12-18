@@ -5,6 +5,7 @@ on:
     paths:
       - "bridge/**"
       - "server/**"
+      - "docs/**"
       - "src/**"
       - "index.html"
       - "package.json"
@@ -18,6 +19,7 @@ on:
     paths:
       - "bridge/**"
       - "server/**"
+      - "docs/**"
       - "src/**"
       - "index.html"
       - "package.json"
