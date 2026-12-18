@@ -195,6 +195,33 @@ test('stale online runtime queues one durable health task and reuses it for the 
   db.close();
 });
 
+test('a changed connection field produces a distinct health task fingerprint', () => {
+  const { db, runtime, task } = fixture();
+  storeProviderIdentity(db, runtime.id);
+  completeProvisionTask(db, task.id);
+  makeOnline(db, runtime.id);
+  db.prepare('UPDATE managed_runtimes SET last_heartbeat_at = ? WHERE id = ?')
+    .run(new Date(NOW - 300_000).toISOString(), runtime.id);
+
+  const first = queueManagedRuntimeHealthCheck({
+    db, tenantId: 'tenant_a', runtimeId: runtime.id, now: NOW + 10,
+  });
+  assert.equal(first.status, 'queued');
+  db.prepare(`UPDATE managed_runtime_tasks SET status = 'succeeded',
+    completed_at = ?, updated_at = ? WHERE id = ?`)
+    .run(new Date(NOW + 11).toISOString(), new Date(NOW + 11).toISOString(), first.taskId);
+
+  // Simulate a new broker-connected observation with unchanged terminal timestamps.
+  db.prepare('UPDATE managed_runtimes SET broker_connected = 0 WHERE id = ?').run(runtime.id);
+  const second = queueManagedRuntimeHealthCheck({
+    db, tenantId: 'tenant_a', runtimeId: runtime.id, now: NOW + 12,
+  });
+  assert.equal(second.status, 'queued');
+  assert.notEqual(second.taskId, first.taskId);
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM managed_runtime_tasks').get().count, 3);
+  db.close();
+});
+
 test('healthy online runtime does not enqueue a health task', () => {
   const { db, runtime, task } = fixture();
   storeProviderIdentity(db, runtime.id);
