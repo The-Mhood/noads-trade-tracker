@@ -183,11 +183,11 @@ export function transitionManagedRuntime(db, {
   }
 
   const timestamp = new Date(now).toISOString();
+  if (toState === 'destroyed') updates.destroyed_at = timestamp;
   const columns = Object.keys(updates);
   const assignments = columns.map(column => column + ' = ?');
   assignments.push('state = ?', 'updated_at = ?');
   const values = [...columns.map(column => updates[column]), toState, timestamp, runtimeId, tenantId, current.state];
-  if (toState === 'destroyed') assignments.push('destroyed_at = ?'), values.splice(values.length - 3, 0, timestamp);
   const result = db.prepare(`UPDATE managed_runtimes SET ${assignments.join(', ')}
     WHERE id = ? AND tenant_id = ? AND state = ?`).run(...values);
   if (Number(result.changes) !== 1) throw new RuntimeError('runtime_state_conflict', 409);
