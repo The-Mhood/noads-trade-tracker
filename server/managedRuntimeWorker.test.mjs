@@ -293,11 +293,12 @@ test('health task with unreachable terminal records disconnected state', async (
 test('health observation cannot overwrite a newer runtime lifecycle update', async () => {
   const { db, runtime } = fixture();
   prepareHealthTask(db, runtime.id);
+  const before = db.prepare('SELECT broker_login FROM managed_runtimes WHERE id=?').get(runtime.id);
   const fake = provider({
     health: async () => {
       db.prepare('UPDATE managed_runtimes SET state = ?, updated_at = ? WHERE id = ?')
         .run('disconnected', new Date(NOW + 50).toISOString(), runtime.id);
-      return healthyReport();
+      return healthyReport({ brokerLogin: 'stale-report-login' });
     },
   });
   const result = await runNextManagedRuntimeTask({
@@ -308,7 +309,7 @@ test('health observation cannot overwrite a newer runtime lifecycle update', asy
   const row = db.prepare('SELECT state, updated_at, broker_login FROM managed_runtimes WHERE id=?').get(runtime.id);
   assert.equal(row.state, 'disconnected');
   assert.equal(row.updated_at, new Date(NOW + 50).toISOString());
-  assert.equal(row.broker_login, null);
+  assert.equal(row.broker_login, before.broker_login);
   db.close();
 });
 
