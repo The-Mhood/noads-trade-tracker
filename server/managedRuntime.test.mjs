@@ -96,6 +96,21 @@ test('runtime metadata is allowlisted and cannot store secret material', () => {
   db.close();
 });
 
+test('destroyed runtimes retain an audit timestamp and allow a fresh runtime identity', () => {
+  const db = fixture();
+  const first = requestManagedRuntime(db, { tenantId: 'tenant_a', accountId: 'account_a', now: NOW });
+  transitionManagedRuntime(db, { tenantId: 'tenant_a', runtimeId: first.id, toState: 'stopped', now: NOW + 1000 });
+  const destroyed = transitionManagedRuntime(db, {
+    tenantId: 'tenant_a', runtimeId: first.id, toState: 'destroyed', now: NOW + 2000,
+  });
+  assert.equal(destroyed.state, 'destroyed');
+  assert.equal(destroyed.destroyedAt, new Date(NOW + 2000).toISOString());
+  const second = requestManagedRuntime(db, { tenantId: 'tenant_a', accountId: 'account_a', now: NOW + 3000 });
+  assert.notEqual(second.id, first.id);
+  assert.notEqual(second.terminalId, first.terminalId);
+  db.close();
+});
+
 test('account revocation immediately fences its managed runtime', () => {
   const db = fixture();
   const runtime = requestManagedRuntime(db, { tenantId: 'tenant_a', accountId: 'account_a', now: NOW });
