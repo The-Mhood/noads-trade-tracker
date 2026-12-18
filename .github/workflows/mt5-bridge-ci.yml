@@ -48,6 +48,8 @@ jobs:
         run: npm run build
       - name: Syntax checks
         run: |
+          node --check server/credentialVault.mjs
+          node --check scripts/setup-local-env.mjs
           node --check bridge/server.mjs
           node --check bridge/server.test.mjs
           node --check server/pipeline/inputs/alertInbox.mjs
