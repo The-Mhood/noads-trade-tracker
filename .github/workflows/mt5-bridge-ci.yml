@@ -49,6 +49,7 @@ jobs:
       - name: Syntax checks
         run: |
           node --check server/credentialVault.mjs
+          node --check server/credentialVault.test.mjs
           node --check server/managedRuntime.mjs
           node --check server/managedRuntime.test.mjs
           node --check scripts/setup-local-env.mjs
