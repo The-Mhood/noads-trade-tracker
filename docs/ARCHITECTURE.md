@@ -748,31 +748,31 @@ margin_req   = 0.10 × 100 × 2650 / 500 ≈ $53  (illustration only; broker mar
 
 ## 10. SCOPE GUARDRAILS
 
-**IN for v1 (build this, nothing else):**
-1. Webhook receiver + auth + dedupe (duplicate-order protection).
-2. Signal validation → canonical `TradeInstruction` (§6), symbol mapping.
-3. Full sizing engine per §8A: entry/SL/TP + monetary risk → clamped lots, margin check, never-execute-when-unsatisfiable.
-4. Order types: **market, limit, stop** — all with SL/TP attached; close-by-symbol and close-all.
-5. Explicit **execution state machine** (§6) + `ExecutionResultCard` with owner-mandated ❌ format; slippage + partial-fill surfacing.
-6. **Fan-out execution (v1, owner decision #8):** every signal executes simultaneously on **all enabled accounts**, each sized at its own `AccountRiskProfile`; per-account results independent (`executed`/`partial`/`failed` aggregation); toggling an account OFF excludes it from **new** trades only — never cancels/closes open ones; optional single-account override in the alert payload.
-7. MetaApi adapter (MT4 + MT5, demo/propfirm/live logins) + connection-failure handling (heartbeat, retries).
-8. Dashboard: account status, signal feed with per-account breakdown (execution ledger = v1 trade history), kill switch, confirm-mode approval queue.
-9. Account management + on/off toggles, **per-account risk profiles**, app-level `executionMode` (default `auto`), symbol map, alert message builder.
-10. Audit log of every signal/execution/state transition. Unit tests for all money math.
+**IN for the managed MT5 v1 product:**
+1. Customer identity/session, tenant-scoped account ownership and secure broker-account connection.
+2. NoAds-managed runtime provisioning, MT5 terminal/EA lifecycle, health monitoring, recovery and internal machine credentials.
+3. TradingView webhook receiver, authentication, durable enqueue and replay/duplicate protection.
+4. Canonical signal validation, per-account symbol mapping, risk sizing and margin/volume/session checks.
+5. Market, limit and stop orders with broker-side SL/TP, full execution state machine and audit trail.
+6. Fan-out to each selected/enabled account, independently sized from that account's saved risk profile and broker data.
+7. Persistent account settings and settings revisions. Relevant changes re-size unfilled pending setups through the original guarded cancel-and-replace policy; filled trades retain their accepted execution snapshot.
+8. Versioned account-bound commands, durable single-send fences, broker readback, partial-fill and UNKNOWN reconciliation, account/global kill switches.
+9. Mobile-first account management, risk configuration, TradingView alert templates, signal/execution ledger, health status and audit.
+10. Demo-first validation. Live/prop access remains disabled until security, broker and operational review gates pass.
 
-**v2 — IN-APP TRADE WORKSPACE (approved direction, separate build phase):**
-- TradingView **Charting Library** (license application; free for personal/non-commercial) + broker data feed via MetaApi quotes.
-- Mode 1: charts inside the app; trade panel with mandatory sizing preview before Execute.
-- Mode 3: "Trade Setup" drawing tool → parsed entry/SL/TP → same unified pipeline; drawing classification rules (§3A.3) enforced.
-- Requires decision #9 (start license application) before build begins.
+**Customer operating principle:** connect the MT5 account once, set account preferences once, then create trade alerts in TradingView. NoAds hosts execution and manages account routing; the customer's laptop, phone and MT5 app are not execution dependencies.
 
-**OUT — explicitly deferred beyond v2:**
-- Self-hosted bridge EA adapter (Option B) and Python agent (Option C).
-- Partial closes, trailing stops, breakeven management, order modification alerts.
-- Notifications (Telegram/Discord/email).
-- Multi-user auth / multiple traders.
-- Strategy tagging / performance analytics on executed signals.
-- Reading drawings from the tradingview.com site itself — **permanently out**: not exposed by TradingView (§2.1); only alert-attached drawings reach us, via webhooks.
+**Later capability — in-app Trade Workspace:**
+- A licensed TradingView Charting Library may provide charting and trade setup drawings inside NoAds.
+- The app's own Trade Setup drawing tool may produce the same canonical trade instruction as webhook alerts.
+- This is additive; v1 does not embed or scrape the public tradingview.com workspace, and no arbitrary private drawing is assumed readable.
+
+**Deferred:**
+- MT4 execution adapter (separate implementation and compatibility programme).
+- Native mobile app packaging; first delivery is responsive web/mobile browser.
+- Partial closes, trailing stops, breakeven management, notifications, strategy tagging and advanced performance analytics unless separately prioritized.
+- Reading arbitrary drawings from the public tradingview.com site itself — permanently out; alert-attached drawings reach us through configured webhooks.
+
 
 ---
 
