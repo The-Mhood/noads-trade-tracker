@@ -209,7 +209,7 @@ export function createApp({ dbPath = './app.sqlite', webhookToken, adminToken, c
         })) });
       }
 
-      const customerAccountDelete = /^\\/v1\\/customer\\/accounts\\/([a-f0-9-]{36})$/.exec(authPath);
+      const customerAccountDelete = /^\/v1\/customer\/accounts\/([a-f0-9-]{36})$/.exec(authPath);
       if (req.method === 'DELETE' && customerAccountDelete) {
         const session = findCustomerSession(db, readSessionCookie(req.headers.cookie), now());
         if (!session) return json(res, 401, { error: 'unauthorized' });
