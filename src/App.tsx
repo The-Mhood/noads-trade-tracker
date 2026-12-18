@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { FormEvent } from 'react';
 import './styles.css';
 
 type Signal = {
@@ -27,11 +26,6 @@ type ManagedAccount = {
     openOrders: number; openPositions: number; capturedAt: string;
   };
 };
-type EnrollmentForm = {
-  terminalId: string; login: string; server: string; label: string;
-  accountKind: 'demo';
-};
-
 const fmtTime = (value: string | null) => value ? new Date(value).toLocaleString() : '—';
 const fmtCount = (value?: number) => (value ?? 0).toLocaleString();
 
@@ -51,14 +45,7 @@ export default function App() {
   const [accounts, setAccounts] = useState<ManagedAccount[]>([]);
   const [accountsLoading, setAccountsLoading] = useState(false);
   const [accountsError, setAccountsError] = useState('');
-  const [enrolling, setEnrolling] = useState(false);
-  const [rotatingTerminalId, setRotatingTerminalId] = useState('');
-  const [enrollmentError, setEnrollmentError] = useState('');
-  const [issuedTerminalToken, setIssuedTerminalToken] = useState('');
-  const [issuedTokenTerminalId, setIssuedTokenTerminalId] = useState('');
-  const [enrollmentForm, setEnrollmentForm] = useState<EnrollmentForm>({
-    terminalId: 'MT5-DEMO-01', login: '', server: '', label: 'My MT5 demo', accountKind: 'demo',
-  });
+
 
   const loadAccounts = useCallback(async () => {
     if (!adminToken.trim()) return;
@@ -84,65 +71,6 @@ export default function App() {
       setAccountsLoading(false);
     }
   }, [apiBase, adminToken]);
-
-  const enrollAccount = useCallback(async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setEnrollmentError('');
-    setIssuedTerminalToken('');
-    setIssuedTokenTerminalId('');
-    setEnrolling(true);
-    try {
-      const response = await fetch(`${apiBase.trim().replace(/\/$/, '')}/v1/accounts/enroll`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${adminToken.trim()}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...enrollmentForm, platform: 'mt5' }),
-      });
-      const data = await response.json() as { terminalToken?: string; terminalId?: string; error?: string };
-      if (!response.ok) {
-        const messages: Record<string, string> = {
-          terminal_already_enrolled: 'This terminal ID is already enrolled. Use the existing account entry or rotate its terminal token.',
-          bridge_unavailable: 'The MT5 bridge is not running. Start it with node bridge/server.mjs.',
-          bridge_not_configured: 'The bridge enrollment secret is missing. Run npm run setup:local and restart the services.',
-          bridge_auth_failed: 'The bridge rejected the main API credential. Re-run local setup and restart both services.',
-        };
-        throw new Error(messages[data.error ?? ''] ?? `Enrollment failed (${response.status}).`);
-      }
-      if (!data.terminalToken) throw new Error('The bridge did not return a terminal token.');
-      setIssuedTerminalToken(data.terminalToken);
-      setIssuedTokenTerminalId(data.terminalId ?? enrollmentForm.terminalId);
-      await loadAccounts();
-    } catch (cause) {
-      setEnrollmentError(cause instanceof Error ? cause.message : 'Could not enroll MT5 terminal.');
-    } finally {
-      setEnrolling(false);
-    }
-  }, [apiBase, adminToken, enrollmentForm, loadAccounts]);
-
-  const rotateTerminalToken = useCallback(async (terminalId: string) => {
-    setEnrollmentError('');
-    setIssuedTerminalToken('');
-    setIssuedTokenTerminalId('');
-    setRotatingTerminalId(terminalId);
-    try {
-      const response = await fetch(`${apiBase.trim().replace(/\/$/, '')}/v1/accounts/${encodeURIComponent(terminalId)}/token/rotate`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${adminToken.trim()}` },
-      });
-      const data = await response.json() as { terminalToken?: string; terminalId?: string; error?: string };
-      if (!response.ok || !data.terminalToken) {
-        throw new Error(data.error === 'terminal_not_found'
-          ? 'Terminal was not found in the bridge.'
-          : `Token rotation failed (${response.status}).`);
-      }
-      setIssuedTerminalToken(data.terminalToken);
-      setIssuedTokenTerminalId(data.terminalId ?? terminalId);
-      await loadAccounts();
-    } catch (cause) {
-      setEnrollmentError(cause instanceof Error ? cause.message : 'Could not rotate terminal token.');
-    } finally {
-      setRotatingTerminalId('');
-    }
-  }, [apiBase, adminToken, loadAccounts]);
 
   const refresh = useCallback(async (isConnectAttempt = false) => {
     setBusy(true);
@@ -224,7 +152,7 @@ export default function App() {
           <div>
             <p className="eyebrow">CONTROL ROOM / {activePage === 'accounts' ? '02' : '01'}</p>
             <h1>{activePage === 'accounts' ? 'MT5 accounts' : 'Signal overview'}<span>.</span></h1>
-            <p className="subtext">{activePage === 'accounts' ? 'Enroll and monitor your self-hosted MetaTrader terminals.' : 'Monitor incoming TradingView alerts and their audit trail.'}</p>
+            <p className="subtext">{activePage === 'accounts' ? 'Review internal MT5 runtime diagnostics. Customer broker connection and managed hosting are being built.' : 'Monitor incoming TradingView alerts and their audit trail.'}</p>
           </div>
           <button type="button" className="refreshButton" onClick={() => activePage === 'accounts' ? void loadAccounts() : void refresh(false)} disabled={busy || accountsLoading}>
             <span className={busy || accountsLoading ? 'spin' : ''}>↻</span> {busy || accountsLoading ? 'SYNCING' : 'REFRESH'}
@@ -272,33 +200,19 @@ export default function App() {
         </> : <section className="accountsPage">
           <section className="dataPanel enrollPanel">
             <div className="panelHeading mainPanelHeading">
-              <div><span>ENROLL MT5 TERMINAL</span><p>Link an existing MetaTrader 5 terminal. Broker credentials stay inside MT5.</p></div>
-              <span className="tinyTag">DEMO ONLY</span>
+              <div><span>MANAGED MT5 ACCOUNT CONNECTION</span><p>Connect your broker account once. NoAds will host and supervise the MetaTrader runtime.</p></div>
+              <span className="tinyTag">IN DEVELOPMENT</span>
             </div>
-            <form className="accountForm" onSubmit={enrollAccount}>
-              <label>DISPLAY NAME<input required maxLength={60} value={enrollmentForm.label} onChange={event => setEnrollmentForm(current => ({ ...current, label: event.target.value }))} placeholder="My MT5 demo" /></label>
-              <label>TERMINAL ID<input required minLength={3} maxLength={80} pattern="[A-Za-z0-9_-]+" value={enrollmentForm.terminalId} onChange={event => setEnrollmentForm(current => ({ ...current, terminalId: event.target.value }))} placeholder="MT5-DEMO-01" /></label>
-              <label>MT5 LOGIN<input required inputMode="numeric" pattern="[0-9]{1,20}" maxLength={20} value={enrollmentForm.login} onChange={event => setEnrollmentForm(current => ({ ...current, login: event.target.value }))} placeholder="Demo account login" /></label>
-              <label>BROKER SERVER<input required maxLength={120} value={enrollmentForm.server} onChange={event => setEnrollmentForm(current => ({ ...current, server: event.target.value }))} placeholder="Broker-Demo" /></label>
-              <label>ACCOUNT TYPE<input value="DEMO" readOnly /></label>
-              <button className="connectButton" type="submit" disabled={enrolling || !adminToken.trim()}>{enrolling ? 'ENROLLING…' : 'ENROLL MT5 ACCOUNT →'}</button>
-            </form>
-            <div className="accountNote">Enrollment creates a terminal identity. It does not connect the broker or enable trading. The account stays awaiting terminal until its authenticated EA reports a heartbeat and snapshot.</div>
-            {enrollmentError && <div className="errorBanner"><span>!</span> {enrollmentError}</div>}
-            {issuedTerminalToken && <div className="issuedToken">
-              <strong>ONE-TIME TERMINAL TOKEN</strong>
-              <p>Terminal ID: <strong>{issuedTokenTerminalId}</strong>. Copy this token into the protected EA input on that terminal. It is shown only now and is not stored by the dashboard or main API.</p>
-              <textarea rows={3} readOnly value={issuedTerminalToken} onFocus={event => event.currentTarget.select()} />
-              <button type="button" className="refreshButton" onClick={() => void navigator.clipboard.writeText(issuedTerminalToken)}>COPY TOKEN</button>
-              <small>Keep this token private. A later rotation invalidates this token and requires updating the EA input before it can reconnect.</small>
-            </div>}
+            <div className="accountNote">
+              The customer-facing broker connection flow is not available in this prototype yet. NoAds will provision the terminal and its private bridge credential internally. You will not need to install MT5, attach an EA, enter a terminal ID or copy a one-time terminal token.
+            </div>
           </section>
 
           <section className="dataPanel accountListPanel">
-            <div className="panelHeading mainPanelHeading"><div><span>ENROLLED TERMINALS</span><p>Connection state comes from terminal heartbeat and account snapshots.</p></div><span className="tinyTag">{accounts.length} ENROLLED</span></div>
+            <div className="panelHeading mainPanelHeading"><div><span>INTERNAL RUNTIME DIAGNOSTICS</span><p>Developer-only telemetry from the read-only bridge prototype; not customer account onboarding.</p></div><span className="tinyTag">{accounts.length} RUNTIMES</span></div>
             {accountsError && <div className="accountError">{accountsError}</div>}
             {accountsLoading && <div className="emptyState">Loading terminal inventory…</div>}
-            {!accountsLoading && !accounts.length && !accountsError && <div className="emptyState">No MT5 terminals enrolled yet. Enroll a demo account above to begin.</div>}
+            {!accountsLoading && !accounts.length && !accountsError && <div className="emptyState">No internal MT5 runtime has been registered in this local prototype.</div>}
             <div className="accountCards">
               {accounts.map(account => <article className="accountCard" key={account.terminalId}>
                 <div className="accountCardTop">
@@ -313,7 +227,6 @@ export default function App() {
                   <div><small>OPEN ORDERS / POSITIONS</small><strong>{account.snapshot.openOrders} / {account.snapshot.openPositions}</strong></div>
                 </div> : <div className="accountWaiting">No authenticated account snapshot received yet.</div>}
                 <div className="accountFoot">LAST HEARTBEAT: {account.lastSeenAt ? fmtTime(account.lastSeenAt) : 'NEVER'} · LAST SNAPSHOT: {account.lastSnapshotAt ? fmtTime(account.lastSnapshotAt) : 'NEVER'}</div>
-                <div className="accountActions"><button type="button" className="filter" disabled={rotatingTerminalId === account.terminalId} onClick={() => void rotateTerminalToken(account.terminalId)}>{rotatingTerminalId === account.terminalId ? 'ROTATING…' : 'ROTATE TERMINAL TOKEN'}</button></div>
 
                 {account.status === 'last_reported_online' && <small className="accountCaution">Last reported online by the EA; freshness monitoring is not yet enabled. Trading remains disabled.</small>}
                 {account.tradingAllowed && <small className="accountCaution">MT5 terminal reports Algo Trading enabled. This does not authorize execution by this application.</small>}
