@@ -108,3 +108,11 @@ Offline tests and a successful local webhook do not establish hosted broker conn
 ## Durable runtime operation queue
 
 A runtime request and its initial `provision` task are committed atomically. Tasks contain only a runtime reference and an allowlisted operation name; they never contain broker passwords, terminal tokens or provider secrets. Workers claim tasks with expiring leases and unique lease tokens. A stale worker cannot complete or fail a task after its lease has been reclaimed. Provider failures retry with a bounded attempt count; exhausted tasks become terminal failures. Revoking a customer broker account atomically clears its encrypted credential fields, cancels queued/leased tasks and fences the runtime. The queue is provider-neutral groundwork; no provider worker or real hosting integration is enabled yet.
+
+## Provider-neutral worker orchestration
+
+The backend now includes a provider-neutral task runner. It claims at most one queued task using the durable lease mechanism, routes only the allowlisted task action to the corresponding provider method, and checks the task lease, runtime state and broker-account revocation fence before and after provider calls. Provisioning transitions a newly requested runtime into `provisioning`; credential access remains restricted to the vault callback for provisioning or explicit secret-injection tasks. Provider exceptions are reduced to bounded safe error codes and passed to the existing retry policy.
+
+The provider contract must call the supplied `assertActive()` callback immediately before each irreversible remote operation. The post-call fence prevents stale work from being acknowledged as successful, but cannot undo an external operation already accepted by a provider. In particular, a secret already handed to a provider cannot be clawed back from that provider's memory; revocation fences subsequent work and requires provider-side stop/revoke handling.
+
+This is orchestration code and contract testing only. It is not yet a continuously running worker service, provider adapter, hosted VM integration, broker login, or order-execution capability. Those remain gated on provider selection, security review and an explicitly approved hosted demo spike.
