@@ -116,3 +116,12 @@ The backend now includes a provider-neutral task runner. It claims at most one q
 The provider contract must call the supplied `assertActive()` callback immediately before each irreversible remote operation. The post-call fence prevents stale work from being acknowledged as successful, but cannot undo an external operation already accepted by a provider. In particular, a secret already handed to a provider cannot be clawed back from that provider's memory; revocation fences subsequent work and requires provider-side stop/revoke handling.
 
 This is orchestration code and contract testing only. It is not yet a continuously running worker service, provider adapter, hosted VM integration, broker login, or order-execution capability. Those remain gated on provider selection, security review and an explicitly approved hosted demo spike.
+
+
+## Provider adapter conformance checkpoint
+
+The worker integration suite now exercises the provider boundary using a synthetic adapter. It verifies dispatch for start, restart, health, agent installation and diagnostics; safe runtime metadata is passed instead of customer credentials; provider operations can re-check the task lease/account fence; and provider failures are reduced to bounded error codes before they enter task state. The credential-bearing path remains isolated to the vault callback used by provisioning and explicit secret injection.
+
+Cleanup is deliberately distinct from execution. A revoked or blocked runtime may run only stop/destroy cleanup tasks; ordinary start, restart, health, installation and diagnostics operations remain fenced. This lets an operator tear down an external resource without reopening broker access. A provider must still call the supplied fence immediately before each remote side effect.
+
+These are contract/integration tests against a synthetic provider, not a real cloud adapter. They do not prove VM isolation, terminal installation, broker authentication, EA behavior or remote cleanup. Those require a separately approved hosted demo spike and security review.
