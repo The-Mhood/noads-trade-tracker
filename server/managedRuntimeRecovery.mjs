@@ -51,7 +51,19 @@ export function planManagedRuntimeRecovery({
         ORDER BY task.created_at, task.id LIMIT 1) AS active_task_action,
       (SELECT task.status FROM managed_runtime_tasks task
         WHERE task.runtime_id = runtime.id AND task.action = 'provision'
-        ORDER BY task.created_at DESC, task.id DESC LIMIT 1) AS provision_task_status
+        ORDER BY task.created_at DESC, task.id DESC LIMIT 1) AS provision_task_status,
+      (SELECT task.status FROM managed_runtime_tasks task
+        WHERE task.runtime_id = runtime.id AND task.action = 'health'
+        ORDER BY task.created_at DESC, task.id DESC LIMIT 1) AS health_task_status,
+      (SELECT task.attempt_count FROM managed_runtime_tasks task
+        WHERE task.runtime_id = runtime.id AND task.action = 'health'
+        ORDER BY task.created_at DESC, task.id DESC LIMIT 1) AS health_task_attempt_count,
+      (SELECT task.max_attempts FROM managed_runtime_tasks task
+        WHERE task.runtime_id = runtime.id AND task.action = 'health'
+        ORDER BY task.created_at DESC, task.id DESC LIMIT 1) AS health_task_max_attempts,
+      (SELECT task.dedupe_key FROM managed_runtime_tasks task
+        WHERE task.runtime_id = runtime.id AND task.action = 'health'
+        ORDER BY task.created_at DESC, task.id DESC LIMIT 1) AS health_task_dedupe_key
     FROM managed_runtimes runtime
     JOIN customer_broker_accounts account ON account.id = runtime.account_id
       AND account.tenant_id = runtime.tenant_id
@@ -101,6 +113,13 @@ export function planManagedRuntimeRecovery({
     }
     if (!row.provider || !row.provider_instance_id) {
       return recommend('manual_review', 'runtime_provider_identity_missing', null, true);
+    }
+    const currentHealthDedupeKey = 'health:' + row.id + ':'
+      + createHash('sha256').update(runtimeFingerprint(row)).digest('hex');
+    if (row.health_task_status === 'failed'
+      && row.health_task_attempt_count >= row.health_task_max_attempts
+      && row.health_task_dedupe_key === currentHealthDedupeKey) {
+      return recommend('manual_review', 'health_check_attempts_exhausted', null, true);
     }
     if (row.state === 'online') {
       const heartbeatAge = ageOf(row.last_heartbeat_at, now);
