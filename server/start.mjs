@@ -20,11 +20,25 @@ export function readConfig(env = process.env) {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be an integer from 1 to 65535');
   const host = env.HOST === undefined ? '127.0.0.1' : env.HOST;
   if (typeof host !== 'string' || host.length === 0 || host.length > 255) throw new Error('HOST must be a non-empty hostname');
+  const customerRegistrationToken = env.CUSTOMER_REGISTRATION_TOKEN;
+  if (customerRegistrationToken !== undefined && (typeof customerRegistrationToken !== 'string' || customerRegistrationToken.length < 32)) {
+    throw new Error('CUSTOMER_REGISTRATION_TOKEN must be at least 32 characters when configured');
+  }
+  const rawAppOrigins = env.APP_ORIGINS === undefined
+    ? 'http://127.0.0.1:5173,http://localhost:5173' : env.APP_ORIGINS;
+  if (typeof rawAppOrigins !== 'string') throw new Error('APP_ORIGINS must be a comma-separated origin list');
+  const appOrigins = rawAppOrigins.split(',').map(value => value.trim()).filter(Boolean);
+  if (!appOrigins.length || appOrigins.some(origin => {
+    try {
+      const parsed = new URL(origin);
+      return parsed.origin !== origin || !['http:', 'https:'].includes(parsed.protocol);
+    } catch { return true; }
+  })) throw new Error('APP_ORIGINS must contain only complete http(s) origins');
   const bridgeBaseUrl = env.BRIDGE_BASE_URL === undefined ? 'http://127.0.0.1:8788' : env.BRIDGE_BASE_URL;
   const bridgeEnrollmentToken = env.BRIDGE_ENROLLMENT_TOKEN;
   const dbPath = env.APP_DB_PATH === undefined ? './app.sqlite' : env.APP_DB_PATH;
   if (typeof dbPath !== 'string' || dbPath.length === 0) throw new Error('APP_DB_PATH must be a non-empty path');
-  return { webhookToken, adminToken, port, host, dbPath, bridgeBaseUrl, bridgeEnrollmentToken };
+  return { webhookToken, adminToken, customerRegistrationToken, appOrigins, port, host, dbPath, bridgeBaseUrl, bridgeEnrollmentToken };
 }
 
 export async function start(env = process.env) {

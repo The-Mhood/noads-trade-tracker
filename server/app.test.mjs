@@ -8,18 +8,94 @@ import { createBridge } from '../bridge/server.mjs';
 
 const WEBHOOK = 'test-webhook-token-that-is-at-least-32-chars';
 const ADMIN = 'test-admin-token-that-is-at-least-32-characters';
+const CUSTOMER_REGISTRATION = 'test-customer-registration-token-at-least-32-chars';
 async function fixture(t) {
   const dir = await mkdtemp(join(tmpdir(), 'noads-app-test-'));
-  const app = createApp({ dbPath: join(dir, 'app.sqlite'), webhookToken: WEBHOOK, adminToken: ADMIN, now: () => 1760000000000 });
+  const app = createApp({ dbPath: join(dir, 'app.sqlite'), webhookToken: WEBHOOK, adminToken: ADMIN, customerRegistrationToken: CUSTOMER_REGISTRATION, now: () => 1760000000000 });
   await new Promise(resolve => app.server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${app.server.address().port}`;
   t.after(async () => { await app.close(); await rm(dir, { recursive: true, force: true }); });
-  const request = (path, { method = 'GET', token, body } = {}) => fetch(base + path, {
-    method, headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body ? { 'content-type': 'application/json' } : {}) },
+  const request = (path, { method = 'GET', token, body, cookie, origin, registrationToken } = {}) => fetch(base + path, {
+    method, headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(cookie ? { cookie } : {}), ...(origin ? { origin } : {}), ...(registrationToken ? { 'x-customer-registration-token': registrationToken } : {}), ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
     body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
   });
   return { request };
 }
+
+
+test('customer registration, login, session and logout use tenant-bound server-side sessions', async t => {
+  const { request, app } = await fixture(t);
+  const origin = 'http://127.0.0.1:5173';
+  const registration = await request('/v1/auth/register', {
+    method: 'POST',
+    origin,
+    registrationToken: CUSTOMER_REGISTRATION,
+    body: { email: 'Owner@Example.com', password: 'a-long-test-password-123', tenantName: 'Owner Workspace' },
+  });
+  assert.equal(registration.status, 201);
+  const registered = await registration.json();
+  assert.equal(registered.user.email, 'owner@example.com');
+  assert.equal(registered.user.role, 'owner');
+  assert.equal(registered.tenant.name, 'Owner Workspace');
+  assert.equal(Object.hasOwn(registered, 'password'), false);
+  const cookieHeader = registration.headers.get('set-cookie');
+  assert.match(cookieHeader, /HttpOnly/);
+  assert.match(cookieHeader, /Secure/);
+  assert.match(cookieHeader, /SameSite=Strict/);
+  const cookie = cookieHeader.split(';')[0];
+  const sessionRow = app.db.prepare('SELECT token_hash FROM customer_sessions').get();
+  assert.ok(sessionRow);
+  assert.notEqual(sessionRow.token_hash, cookie.split('=')[1]);
+
+  const sessionResponse = await request('/v1/auth/session', { cookie });
+  assert.equal(sessionResponse.status, 200);
+  const session = await sessionResponse.json();
+  assert.equal(session.user.id, registered.user.id);
+  assert.equal(session.tenant.id, registered.tenant.id);
+  assert.equal(Object.hasOwn(session.user, 'password_hash'), false);
+
+  const wrongLogin = await request('/v1/auth/login', {
+    method: 'POST', origin,
+    body: { email: 'owner@example.com', password: 'incorrect-password' },
+  });
+  assert.equal(wrongLogin.status, 401);
+  assert.equal((await wrongLogin.json()).error, 'invalid_credentials');
+
+  const login = await request('/v1/auth/login', {
+    method: 'POST', origin,
+    body: { email: 'OWNER@example.com', password: 'a-long-test-password-123' },
+  });
+  assert.equal(login.status, 200);
+  const loginCookie = login.headers.get('set-cookie').split(';')[0];
+  assert.notEqual(loginCookie, cookie);
+
+  const duplicate = await request('/v1/auth/register', {
+    method: 'POST', origin, registrationToken: CUSTOMER_REGISTRATION,
+    body: { email: 'owner@example.com', password: 'another-long-password-123', tenantName: 'Duplicate' },
+  });
+  assert.equal(duplicate.status, 409);
+
+  const blockedOrigin = await request('/v1/auth/logout', { method: 'POST', origin: 'https://attacker.example', cookie });
+  assert.equal(blockedOrigin.status, 403);
+
+  const logout = await request('/v1/auth/logout', { method: 'POST', origin, cookie });
+  assert.equal(logout.status, 200);
+  assert.equal((await logout.json()).loggedOut, true);
+  assert.match(logout.headers.get('set-cookie'), /Max-Age=0/);
+  assert.equal((await request('/v1/auth/session', { cookie })).status, 401);
+  assert.equal((await request('/v1/auth/session', { cookie: loginCookie })).status, 200);
+});
+
+test('customer registration is gated by an invite token and valid browser origin', async t => {
+  const { request } = await fixture(t);
+  const body = { email: 'new@example.com', password: 'a-long-test-password-123', tenantName: 'New Workspace' };
+  assert.equal((await request('/v1/auth/register', { method: 'POST', origin: 'http://127.0.0.1:5173', body })).status, 401);
+  assert.equal((await request('/v1/auth/register', { method: 'POST', registrationToken: CUSTOMER_REGISTRATION, body })).status, 403);
+  assert.equal((await request('/v1/auth/register', {
+    method: 'POST', origin: 'http://127.0.0.1:5173', registrationToken: CUSTOMER_REGISTRATION,
+    body: { ...body, password: 'short' },
+  })).status, 400);
+});
 
 test('health reports service without secrets', async t => {
   const { request } = await fixture(t);

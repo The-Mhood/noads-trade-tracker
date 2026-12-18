@@ -7,6 +7,7 @@ const generated = {
   WEBHOOK_TOKEN: randomBytes(32).toString('hex'),
   ADMIN_TOKEN: randomBytes(32).toString('hex'),
   BRIDGE_ENROLLMENT_TOKEN: randomBytes(32).toString('hex'),
+  CUSTOMER_REGISTRATION_TOKEN: randomBytes(32).toString('hex'),
 };
 const defaults = {
   ...generated,
@@ -17,6 +18,7 @@ const defaults = {
   BRIDGE_HOST: '127.0.0.1',
   BRIDGE_PORT: '8788',
   BRIDGE_DB_PATH: './bridge.sqlite',
+  APP_ORIGINS: 'http://127.0.0.1:5173,http://localhost:5173',
 };
 
 try {

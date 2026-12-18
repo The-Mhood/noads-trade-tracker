@@ -2,6 +2,18 @@ import { createServer } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { createHash, timingSafeEqual, randomUUID } from 'node:crypto';
 import { initializeSignalInbox, receiveTradingViewAlert } from './pipeline/inputs/alertInbox.mjs';
+import {
+  clearCustomerSessionCookie,
+  createCustomerSession,
+  customerSessionCookie,
+  dummyPasswordHash,
+  findCustomerSession,
+  hashPassword,
+  initializeCustomerIdentity,
+  readSessionCookie,
+  revokeCustomerSession,
+  verifyPassword,
+} from './auth.mjs';
 
 const MAX_BODY_BYTES = 16 * 1024;
 function json(res, status, body) {
@@ -26,11 +38,13 @@ async function readBody(req) {
   return Buffer.concat(chunks).toString('utf8');
 }
 
-export function createApp({ dbPath = './app.sqlite', webhookToken, adminToken, bridgeBaseUrl = 'http://127.0.0.1:8788', bridgeEnrollmentToken, fetchImpl = globalThis.fetch, now = () => Date.now() } = {}) {
+export function createApp({ dbPath = './app.sqlite', webhookToken, adminToken, customerRegistrationToken, appOrigins = ['http://127.0.0.1:5173', 'http://localhost:5173'], bridgeBaseUrl = 'http://127.0.0.1:8788', bridgeEnrollmentToken, fetchImpl = globalThis.fetch, now = () => Date.now() } = {}) {
   if (!webhookToken || webhookToken.length < 32) throw new Error('WEBHOOK_TOKEN must be at least 32 characters');
   if (!adminToken || adminToken.length < 32) throw new Error('ADMIN_TOKEN must be at least 32 characters');
   const db = new DatabaseSync(dbPath);
   initializeSignalInbox(db);
+  initializeCustomerIdentity(db);
+  const allowedAppOrigins = new Set(appOrigins);
   db.exec(`
     CREATE TABLE IF NOT EXISTS signal_audit_events (
       id TEXT PRIMARY KEY, signal_id TEXT, occurred_at TEXT NOT NULL,
@@ -77,6 +91,95 @@ export function createApp({ dbPath = './app.sqlite', webhookToken, adminToken, b
     try {
       const url = new URL(req.url ?? '/', 'http://app.local');
       if (req.method === 'GET' && url.pathname === '/health') return json(res, 200, { status: 'ok', service: 'noads-trade-tracker-api', time: new Date(now()).toISOString() });
+      const authPath = url.pathname;
+      const isAuthMutation = req.method === 'POST'
+        && ['/v1/auth/register', '/v1/auth/login', '/v1/auth/logout'].includes(authPath);
+      if (isAuthMutation && !allowedAppOrigins.has(req.headers.origin)) {
+        return json(res, 403, { error: 'origin_not_allowed' });
+      }
+
+      if (req.method === 'POST' && authPath === '/v1/auth/register') {
+        if (!customerRegistrationToken) return json(res, 503, { error: 'customer_registration_disabled' });
+        if (!sameSecret(req.headers['x-customer-registration-token'], customerRegistrationToken)) {
+          return json(res, 401, { error: 'invalid_registration_token' });
+        }
+        const body = parseObjectBody(await readBody(req));
+        if (!body) return json(res, 400, { error: 'invalid_request_body' });
+        const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+        const password = typeof body.password === 'string' ? body.password : '';
+        const tenantName = typeof body.tenantName === 'string' ? body.tenantName.trim() : '';
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254
+          || !tenantName || tenantName.length > 80 || /[\u0000-\u001f]/.test(tenantName)
+          || Array.from(password).length < 12 || Buffer.byteLength(password, 'utf8') > 1024) {
+          return json(res, 400, { error: 'invalid_registration_details' });
+        }
+        if (db.prepare('SELECT 1 FROM customer_users WHERE email = ?').get(email)) {
+          return json(res, 409, { error: 'email_already_registered' });
+        }
+        const passwordHash = await hashPassword(password);
+        const tenantId = randomUUID();
+        const userId = randomUUID();
+        const createdAt = new Date(now()).toISOString();
+        db.exec('BEGIN IMMEDIATE');
+        try {
+          db.prepare('INSERT INTO customer_tenants (id, name, created_at) VALUES (?, ?, ?)')
+            .run(tenantId, tenantName, createdAt);
+          db.prepare('INSERT INTO customer_users (id, tenant_id, email, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+            .run(userId, tenantId, email, passwordHash, 'owner', createdAt);
+          const session = createCustomerSession(db, { userId, tenantId, now: now() });
+          db.exec('COMMIT');
+          res.setHeader('set-cookie', customerSessionCookie(session.token));
+          return json(res, 201, {
+            user: { id: userId, email, role: 'owner' },
+            tenant: { id: tenantId, name: tenantName },
+            expiresAt: session.expiresAt,
+          });
+        } catch (error) {
+          try { db.exec('ROLLBACK'); } catch {}
+          if (String(error?.code ?? '').startsWith('SQLITE_CONSTRAINT')) {
+            return json(res, 409, { error: 'email_already_registered' });
+          }
+          throw error;
+        }
+      }
+
+      if (req.method === 'POST' && authPath === '/v1/auth/login') {
+        const body = parseObjectBody(await readBody(req));
+        if (!body) return json(res, 400, { error: 'invalid_request_body' });
+        const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+        const password = typeof body.password === 'string' ? body.password : '';
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254
+          || !password || Buffer.byteLength(password, 'utf8') > 1024) {
+          return json(res, 400, { error: 'invalid_login_details' });
+        }
+        const user = db.prepare('SELECT id, tenant_id, email, password_hash, role, disabled_at FROM customer_users WHERE email = ?').get(email);
+        const passwordMatches = await verifyPassword(password, user?.password_hash ?? dummyPasswordHash());
+        if (!user || user.disabled_at || !passwordMatches) return json(res, 401, { error: 'invalid_credentials' });
+        const tenant = db.prepare('SELECT id, name FROM customer_tenants WHERE id = ?').get(user.tenant_id);
+        if (!tenant) return json(res, 401, { error: 'invalid_credentials' });
+        const session = createCustomerSession(db, { userId: user.id, tenantId: user.tenant_id, now: now() });
+        res.setHeader('set-cookie', customerSessionCookie(session.token));
+        return json(res, 200, {
+          user: { id: user.id, email: user.email, role: user.role },
+          tenant,
+          expiresAt: session.expiresAt,
+        });
+      }
+
+      if (req.method === 'GET' && authPath === '/v1/auth/session') {
+        const token = readSessionCookie(req.headers.cookie);
+        const session = findCustomerSession(db, token, now());
+        if (!session) return json(res, 401, { error: 'unauthorized' });
+        return json(res, 200, { user: session.user, tenant: session.tenant, expiresAt: session.expiresAt });
+      }
+
+      if (req.method === 'POST' && authPath === '/v1/auth/logout') {
+        const token = readSessionCookie(req.headers.cookie);
+        revokeCustomerSession(db, token, now());
+        res.setHeader('set-cookie', clearCustomerSessionCookie());
+        return json(res, 200, { loggedOut: true });
+      }
+
       if (req.method === 'GET' && url.pathname === '/v1/accounts') {
         if (!sameSecret(bearer(req), adminToken)) return json(res, 401, { error: 'unauthorized' });
         const upstream = await bridgeRequest('/v1/admin/terminals');
