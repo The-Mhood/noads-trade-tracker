@@ -50,7 +50,7 @@ The MT5 terminal process must run somewhere continuously. NoAds supplies and ope
 
 - Initial customer connection requires broker/server, account login and trading authentication, unless a specific broker later provides a documented alternate authorization mechanism.
 - Submit credentials only over TLS. Encrypt at rest with a managed key/envelope scheme. Never include plaintext in logs, traces, events, error bodies, API responses, frontend state persistence or source control.
-- Only the provisioning/runtime service can request the credential secret. Prefer short-lived access and an auditable secret-read event.
+- Only the provisioning/runtime service can request the credential secret. Runtime credential access is gated by the tenant-bound runtime, an active provisioning/secret-injection task, the current worker identity and an unexpired lease. The secret is exposed only inside a callback as a short-lived buffer, zeroed when the callback settles, and access is audited without recording secret material. Callers must not retain, log, serialize or copy the buffer.
 - Create a separate internal runtime identity and random terminal token for each connected account/runtime. Token rotation and revocation are service operations; no customer needs to see or copy the token.
 - A database account row or successful credential submission is not a connected state. Require terminal-reported login/server match, connected broker state and sufficiently fresh account snapshot.
 - Every account, secret reference, runtime, command and audit query must be scoped to the owning tenant.
