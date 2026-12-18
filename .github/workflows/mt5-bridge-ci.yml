@@ -1,10 +1,16 @@
-name: Bridge and webhook inbox CI
+name: Bridge, webhook and frontend CI
 
 on:
   pull_request:
     paths:
       - "bridge/**"
       - "server/**"
+      - "src/**"
+      - "index.html"
+      - "package.json"
+      - "package-lock.json"
+      - "tsconfig*.json"
+      - "vite.config.*"
       - ".github/workflows/mt5-bridge-ci.yml"
   push:
     branches:
@@ -12,6 +18,12 @@ on:
     paths:
       - "bridge/**"
       - "server/**"
+      - "src/**"
+      - "index.html"
+      - "package.json"
+      - "package-lock.json"
+      - "tsconfig*.json"
+      - "vite.config.*"
       - ".github/workflows/mt5-bridge-ci.yml"
 
 permissions:
@@ -20,16 +32,21 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
-      - name: Run bridge integration tests
+          cache: "npm"
+      - name: Install dependencies
+        run: npm ci
+      - name: Run automated tests
         env:
           BRIDGE_ENROLLMENT_TOKEN: ci-only-secret-that-is-not-used-by-tests-000000
-        run: node --test bridge/server.test.mjs server/pipeline/inputs/alertInbox.test.mjs server/app.test.mjs server/start.test.mjs
+        run: npm test
+      - name: Build production web app
+        run: npm run build
       - name: Syntax checks
         run: |
           node --check bridge/server.mjs
