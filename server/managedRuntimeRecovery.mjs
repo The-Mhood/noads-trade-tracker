@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 const DEFAULT_HEARTBEAT_MAX_AGE_MS = 120_000;
 const DEFAULT_SNAPSHOT_MAX_AGE_MS = 120_000;
 const DEFAULT_PROVISIONING_STALE_MS = 300_000;
@@ -132,4 +134,127 @@ export function planManagedRuntimeRecovery({
     counts: Object.freeze(counts),
     plans: Object.freeze(plans.map(plan => Object.freeze(plan))),
   });
+}
+
+function runtimeFingerprint(row) {
+  return JSON.stringify([
+    row.state, row.provider, row.provider_instance_id, row.updated_at,
+    row.last_heartbeat_at, row.last_snapshot_at, row.broker_connected, row.revoked_at,
+  ]);
+}
+
+function recoveryTaskResult(row, status) {
+  return {
+    status,
+    taskId: row.id,
+    taskAction: row.action,
+    taskStatus: row.status,
+    attemptCount: row.attempt_count,
+  };
+}
+
+/**
+ * Queue one lease-protected, provider health inspection for a tenant-owned runtime.
+ * Calls are coalesced by the runtime health snapshot fingerprint. The operation does
+ * not call the provider and cannot enqueue start/restart/provision or trading actions.
+ */
+export function queueManagedRuntimeHealthCheck({
+  db,
+  tenantId,
+  runtimeId,
+  now = Date.now(),
+  heartbeatMaxAgeMs = DEFAULT_HEARTBEAT_MAX_AGE_MS,
+  snapshotMaxAgeMs = DEFAULT_SNAPSHOT_MAX_AGE_MS,
+  provisioningStaleMs = DEFAULT_PROVISIONING_STALE_MS,
+} = {}) {
+  if (!db || typeof db.prepare !== 'function'
+    || typeof tenantId !== 'string' || !tenantId
+    || typeof runtimeId !== 'string' || !runtimeId) {
+    throw invalidRecoveryInput();
+  }
+
+  const readRuntime = () => db.prepare(`
+    SELECT runtime.id, runtime.state, runtime.provider, runtime.provider_instance_id,
+      runtime.broker_connected, runtime.last_heartbeat_at, runtime.last_snapshot_at,
+      runtime.updated_at, account.revoked_at
+    FROM managed_runtimes runtime
+    JOIN customer_broker_accounts account ON account.id = runtime.account_id
+      AND account.tenant_id = runtime.tenant_id
+    WHERE runtime.id = ? AND runtime.tenant_id = ?
+  `).get(runtimeId, tenantId);
+
+  const before = readRuntime();
+  if (!before) {
+    const error = new Error('runtime_not_found');
+    error.code = 'runtime_not_found';
+    error.status = 404;
+    throw error;
+  }
+
+  const plan = planManagedRuntimeRecovery({
+    db, now, heartbeatMaxAgeMs, snapshotMaxAgeMs, provisioningStaleMs,
+  }).plans.find(item => item.runtimeId === runtimeId);
+  if (!plan || plan.recommendation !== 'health_check' || plan.taskAction !== 'health') {
+    return {
+      status: 'not_queued',
+      reasonCode: plan?.reasonCode ?? 'runtime_not_found',
+      recommendation: plan?.recommendation ?? 'manual_review',
+    };
+  }
+
+  const dedupeKey = [
+    'health', runtimeId, before.state, before.updated_at,
+    before.last_heartbeat_at ?? 'none', before.last_snapshot_at ?? 'none',
+  ].join(':');
+  const timestamp = new Date(now).toISOString();
+
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const current = readRuntime();
+    if (!current) {
+      db.exec('ROLLBACK');
+      const error = new Error('runtime_not_found');
+      error.code = 'runtime_not_found';
+      error.status = 404;
+      throw error;
+    }
+    if (runtimeFingerprint(current) !== runtimeFingerprint(before)) {
+      db.exec('ROLLBACK');
+      return { status: 'stale_plan', reasonCode: 'runtime_changed_during_recovery_planning' };
+    }
+
+    const active = db.prepare(`SELECT id, action, status, attempt_count
+      FROM managed_runtime_tasks
+      WHERE runtime_id = ? AND status IN ('queued', 'leased')
+      ORDER BY created_at, id LIMIT 1`).get(runtimeId);
+    if (active) {
+      db.exec('COMMIT');
+      return recoveryTaskResult(active, 'already_active');
+    }
+
+    const existing = db.prepare(`SELECT id, action, status, attempt_count
+      FROM managed_runtime_tasks WHERE dedupe_key = ?`).get(dedupeKey);
+    if (existing) {
+      db.exec('COMMIT');
+      return recoveryTaskResult(existing, 'existing_snapshot_task');
+    }
+
+    const id = randomUUID();
+    db.prepare(`INSERT INTO managed_runtime_tasks
+      (id, runtime_id, action, dedupe_key, status, max_attempts,
+        available_at, created_at, updated_at)
+      VALUES (?, ?, 'health', ?, 'queued', 3, ?, ?, ?)`)
+      .run(id, runtimeId, dedupeKey, timestamp, timestamp, timestamp);
+    db.exec('COMMIT');
+    return {
+      status: 'queued',
+      taskId: id,
+      taskAction: 'health',
+      taskStatus: 'queued',
+      attemptCount: 0,
+    };
+  } catch (error) {
+    try { db.exec('ROLLBACK'); } catch { /* Transaction may already be closed. */ }
+    throw error;
+  }
 }
