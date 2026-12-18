@@ -150,3 +150,12 @@ The provider contract includes a required `findProvisionedResource` lookup. Befo
 The lookup must be exact: the adapter must verify the NoAds management marker, runtime ID, task ID and idempotency key against provider-side metadata. It must return only the allowlisted provider identity (`provider`, `providerInstanceId`, optional `region`), or `null` when no matching resource exists. Ambiguous matches, mismatched ownership, extra fields or uncertain provider results must fail closed; they must never be treated as permission to adopt or delete a resource. The worker rechecks the lease/account fence after lookup and before create.
 
 This closes the worker-crash gap only when a real adapter implements a strongly consistent lookup or provider-supported idempotency semantics. The synthetic contract tests prove dispatch and validation, not cloud API consistency or actual orphan cleanup. No provider-specific sweeper or destructive cleanup is enabled.
+
+
+## Read-only provider inventory reconciliation
+
+The provider adapter may expose a bounded `listManagedResources({ managedBy: 'noads', limit })` inventory operation. The NoAds reconciliation inspector compares each returned resource's exact management marker, runtime ID and provisioning task ID against the runtime/task registry. It reports only safe resource identity metadata and classifies entries as matched, recoverable provisioning candidates, identity conflicts, duplicate inventory entries, untracked managed resources or state conflicts.
+
+Inventory records are strictly allowlisted and bounded. Malformed records, unexpected fields, missing ownership tags or an oversized inventory fail closed. Duplicate provider identities are explicitly flagged. The inspector is read-only: it never adopts a resource, changes runtime state, stops a VM or deletes infrastructure. Recoverable candidates must still pass the existing lease-fenced `findProvisionedResource` path before NoAds persists their identity or injects broker credentials. Untracked resources require manual investigation and separate authorization before any cleanup design is considered.
+
+The synthetic tests validate classification and prove the database remains unchanged. They do not validate a real provider's inventory completeness, tag integrity, consistency guarantees or API pagination behavior.
