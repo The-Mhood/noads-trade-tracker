@@ -89,8 +89,7 @@ test('worker rechecks revocation fence after provisioning and never injects secr
     now: () => NOW + 100,
   });
   assert.equal(injected, false);
-  assert.equal(result.status, 'failed');
-  assert.equal(result.errorCode, 'runtime_execution_fenced');
+  assert.equal(result.status, 'fenced');
   assert.equal(db.prepare('SELECT status FROM managed_runtime_tasks').get().status, 'cancelled');
   db.close();
 });
