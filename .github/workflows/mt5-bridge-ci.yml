@@ -58,6 +58,8 @@ jobs:
           node --check server/managedRuntimeWorkerService.test.mjs
           node --check server/managedRuntimeReconciliation.mjs
           node --check server/managedRuntimeReconciliation.test.mjs
+          node --check server/managedRuntimeRecovery.mjs
+          node --check server/managedRuntimeRecovery.test.mjs
           node --check scripts/setup-local-env.mjs
           node --check bridge/server.mjs
           node --check bridge/server.test.mjs
