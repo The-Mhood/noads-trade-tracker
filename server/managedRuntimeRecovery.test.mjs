@@ -8,7 +8,7 @@ import {
   transitionManagedRuntime,
   blockManagedRuntimeForAccount,
 } from './managedRuntime.mjs';
-import { planManagedRuntimeRecovery } from './managedRuntimeRecovery.mjs';
+import { planManagedRuntimeRecovery, queueManagedRuntimeHealthCheck } from './managedRuntimeRecovery.mjs';
 
 const NOW = Date.parse('2026-12-18T10:00:00.000Z');
 
@@ -163,6 +163,100 @@ test('revoked and blocked runtimes remain visible for provider cleanup review', 
   assert.equal(report.plans[0].recommendation, 'manual_review');
   assert.equal(report.plans[0].reasonCode, 'account_revoked_requires_provider_cleanup');
   assert.equal(report.plans[0].requiresOperator, true);
+  db.close();
+});
+
+test('stale online runtime queues one durable health task and reuses it for the same snapshot', () => {
+  const { db, runtime, task } = fixture();
+  storeProviderIdentity(db, runtime.id);
+  completeProvisionTask(db, task.id);
+  makeOnline(db, runtime.id);
+  db.prepare('UPDATE managed_runtimes SET last_heartbeat_at = ? WHERE id = ?')
+    .run(new Date(NOW - 300_000).toISOString(), runtime.id);
+
+  const first = queueManagedRuntimeHealthCheck({
+    db, tenantId: 'tenant_a', runtimeId: runtime.id, now: NOW + 10,
+  });
+  assert.equal(first.status, 'queued');
+  assert.equal(first.taskAction, 'health');
+  assert.equal(first.taskStatus, 'queued');
+  assert.equal(first.attemptCount, 0);
+
+  db.prepare(`UPDATE managed_runtime_tasks SET status = 'succeeded',
+    completed_at = ?, updated_at = ? WHERE id = ?`)
+    .run(new Date(NOW + 11).toISOString(), new Date(NOW + 11).toISOString(), first.taskId);
+
+  const second = queueManagedRuntimeHealthCheck({
+    db, tenantId: 'tenant_a', runtimeId: runtime.id, now: NOW + 12,
+  });
+  assert.equal(second.status, 'existing_snapshot_task');
+  assert.equal(second.taskId, first.taskId);
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM managed_runtime_tasks').get().count, 2);
+  db.close();
+});
+
+test('healthy online runtime does not enqueue a health task', () => {
+  const { db, runtime, task } = fixture();
+  storeProviderIdentity(db, runtime.id);
+  completeProvisionTask(db, task.id);
+  makeOnline(db, runtime.id);
+  const result = queueManagedRuntimeHealthCheck({
+    db, tenantId: 'tenant_a', runtimeId: runtime.id, now: NOW + 10,
+  });
+  assert.equal(result.status, 'not_queued');
+  assert.equal(result.reasonCode, 'runtime_heartbeat_and_snapshot_fresh');
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM managed_runtime_tasks').get().count, 1);
+  db.close();
+});
+
+test('runtime with an existing task, missing provider identity or revoked account is never given a health task', () => {
+  const activeFixture = fixture();
+  const activeResult = queueManagedRuntimeHealthCheck({
+    db: activeFixture.db, tenantId: 'tenant_a', runtimeId: activeFixture.runtime.id, now: NOW + 10,
+  });
+  assert.equal(activeResult.status, 'not_queued');
+  assert.equal(activeResult.reasonCode, 'runtime_task_already_active');
+  activeFixture.db.close();
+
+  const missingIdentity = fixture();
+  transitionManagedRuntime(missingIdentity.db, {
+    tenantId: 'tenant_a', runtimeId: missingIdentity.runtime.id,
+    toState: 'provisioning', now: NOW + 1,
+  });
+  missingIdentity.db.prepare(`UPDATE managed_runtime_tasks SET status = 'failed',
+    completed_at = ?, updated_at = ? WHERE id = ?`)
+    .run(new Date(NOW + 1).toISOString(), new Date(NOW + 1).toISOString(), missingIdentity.task.id);
+  const missing = queueManagedRuntimeHealthCheck({
+    db: missingIdentity.db, tenantId: 'tenant_a', runtimeId: missingIdentity.runtime.id,
+    now: NOW + 600_000,
+  });
+  assert.equal(missing.status, 'not_queued');
+  assert.equal(missing.reasonCode, 'provision_attempts_exhausted');
+  missingIdentity.db.close();
+
+  const revoked = fixture();
+  storeProviderIdentity(revoked.db, revoked.runtime.id);
+  revoked.db.prepare('UPDATE customer_broker_accounts SET revoked_at = ? WHERE id = ?')
+    .run(new Date(NOW + 1).toISOString(), 'account_a');
+  blockManagedRuntimeForAccount(revoked.db, {
+    tenantId: 'tenant_a', accountId: 'account_a', reason: 'account_revoked', now: NOW + 2,
+  });
+  const blocked = queueManagedRuntimeHealthCheck({
+    db: revoked.db, tenantId: 'tenant_a', runtimeId: revoked.runtime.id, now: NOW + 10,
+  });
+  assert.equal(blocked.status, 'not_queued');
+  assert.equal(blocked.reasonCode, 'account_revoked_requires_provider_cleanup');
+  revoked.db.close();
+});
+
+test('health task requests are tenant-scoped', () => {
+  const { db, runtime } = fixture();
+  assert.throws(
+    () => queueManagedRuntimeHealthCheck({
+      db, tenantId: 'other_tenant', runtimeId: runtime.id, now: NOW,
+    }),
+    error => error.code === 'runtime_not_found',
+  );
   db.close();
 });
 
