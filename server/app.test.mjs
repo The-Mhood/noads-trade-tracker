@@ -75,110 +75,80 @@ test('admin signal detail is authenticated and limit is bounded', async t => {
   assert.equal((await request('/v1/signals?limit=101', { token: ADMIN })).status, 400);
 });
 
-test('admin can enroll a demo MT5 terminal and see pending then reported snapshot state', async t => {
-  const dir = await mkdtemp(join(tmpdir(), 'noads-account-integration-'));
+test('internal managed runtime inventory is read-only through the customer API', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'noads-managed-runtime-'));
   const bridgeToken = 'test-bridge-enrollment-secret-at-least-32-chars';
   const now = () => 1760000000000;
   const bridge = createBridge({ dbPath: join(dir, 'bridge.sqlite'), enrollmentToken: bridgeToken, now });
   await new Promise(resolve => bridge.server.listen(0, '127.0.0.1', resolve));
   const bridgeBaseUrl = `http://127.0.0.1:${bridge.server.address().port}`;
   const app = createApp({
-    dbPath: join(dir, 'app.sqlite'),
-    webhookToken: WEBHOOK,
-    adminToken: ADMIN,
-    bridgeBaseUrl,
-    bridgeEnrollmentToken: bridgeToken,
-    now,
+    dbPath: join(dir, 'app.sqlite'), webhookToken: WEBHOOK, adminToken: ADMIN,
+    bridgeBaseUrl, bridgeEnrollmentToken: bridgeToken, now,
   });
   await new Promise(resolve => app.server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${app.server.address().port}`;
   const request = (path, { method = 'GET', token, body } = {}) => fetch(base + path, {
-    method,
-    headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+    method, headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const bridgeRequest = (path, { method = 'POST', token, body } = {}) => fetch(bridgeBaseUrl + path, {
-    method,
-    headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+    method, headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  t.after(async () => {
-    await app.close();
-    await bridge.close();
-    await rm(dir, { recursive: true, force: true });
+  t.after(async () => { await app.close(); await bridge.close(); await rm(dir, { recursive: true, force: true }); });
+
+  const internalEnrollment = await bridgeRequest('/v1/enroll', {
+    token: bridgeToken,
+    body: { terminalId: 'MT5-DEMO-INTERNAL', login: '12345678', server: 'Broker-Demo', platform: 'mt5' },
   });
+  assert.equal(internalEnrollment.status, 201);
+  const internalCredential = (await internalEnrollment.json()).terminalToken;
+  assert.equal(typeof internalCredential, 'string');
 
   assert.equal((await request('/v1/accounts')).status, 401);
-  const enrollment = await request('/v1/accounts/enroll', {
+  const inventoryResponse = await request('/v1/accounts', { token: ADMIN });
+  assert.equal(inventoryResponse.status, 200);
+  const inventory = await inventoryResponse.json();
+  assert.equal(inventory.accounts.length, 1);
+  assert.equal(inventory.accounts[0].terminalId, 'MT5-DEMO-INTERNAL');
+  assert.equal(inventory.accounts[0].status, 'awaiting_terminal');
+  assert.equal(Object.hasOwn(inventory.accounts[0], 'terminalToken'), false);
+
+  const customerEnrollment = await request('/v1/accounts/enroll', {
     method: 'POST', token: ADMIN,
-    body: { terminalId: 'MT5-DEMO-01', login: '12345678', server: 'Broker-Demo', platform: 'mt5', label: 'Primary demo', accountKind: 'demo' },
+    body: { terminalId: 'CUSTOMER-TERMINAL', login: '12345678', server: 'Broker-Demo', platform: 'mt5', label: 'Primary demo', accountKind: 'demo' },
   });
-  assert.equal(enrollment.status, 201);
-  const issued = await enrollment.json();
-  assert.equal(issued.status, 'awaiting_terminal');
-  assert.equal(typeof issued.terminalToken, 'string');
-  assert.ok(issued.terminalToken.length >= 32);
+  assert.equal(customerEnrollment.status, 410);
+  assert.equal((await customerEnrollment.json()).error, 'managed_runtime_required');
 
-  const inventory = await request('/v1/accounts', { token: ADMIN });
-  assert.equal(inventory.status, 200);
-  const enrolled = (await inventory.json()).accounts[0];
-  assert.equal(enrolled.label, 'Primary demo');
-  assert.equal(enrolled.status, 'awaiting_terminal');
-  assert.equal(enrolled.snapshot, null);
+  const customerRotation = await request('/v1/accounts/MT5-DEMO-INTERNAL/token/rotate', { method: 'POST', token: ADMIN });
+  assert.equal(customerRotation.status, 410);
+  assert.equal((await customerRotation.json()).error, 'managed_runtime_required');
 
-  const rotation = await request('/v1/accounts/MT5-DEMO-01/token/rotate', { method: 'POST', token: ADMIN });
-  assert.equal(rotation.status, 200);
-  const rotatedToken = (await rotation.json()).terminalToken;
-  assert.notEqual(rotatedToken, issued.terminalToken);
-  const afterRotation = await request('/v1/accounts', { token: ADMIN });
-  assert.equal((await afterRotation.json()).accounts[0].status, 'awaiting_terminal');
   const timestamp = new Date(now()).toISOString();
-  const oldTokenHeartbeat = await bridgeRequest('/v1/terminals/MT5-DEMO-01/heartbeat', {
-    token: issued.terminalToken,
-    body: { reportedAt: timestamp, terminalConnected: true, tradingAllowed: false, eaVersion: '0.1.0' },
-  });
-  assert.equal(oldTokenHeartbeat.status, 401);
-  const heartbeat = await bridgeRequest('/v1/terminals/MT5-DEMO-01/heartbeat', {
-    token: rotatedToken,
+  const heartbeat = await bridgeRequest('/v1/terminals/MT5-DEMO-INTERNAL/heartbeat', {
+    token: internalCredential,
     body: { reportedAt: timestamp, terminalConnected: true, tradingAllowed: false, eaVersion: '0.1.0' },
   });
   assert.equal(heartbeat.status, 200);
   const afterHeartbeat = await request('/v1/accounts', { token: ADMIN });
   assert.equal((await afterHeartbeat.json()).accounts[0].status, 'awaiting_snapshot');
-
-  const snapshot = await bridgeRequest('/v1/terminals/MT5-DEMO-01/snapshots', {
-    token: rotatedToken,
-    body: {
-      snapshotId: 'snapshot-demo-001',
-      capturedAt: timestamp,
-      account: { login: '12345678', server: 'Broker-Demo', platform: 'mt5', currency: 'USD', balance: 5000, equity: 5000, margin: 0 },
-      quote: { symbol: 'EURUSD', bid: 1.1, ask: 1.1002 },
-      orders: [],
-      positions: [],
-      historyCoverage: { complete: false, from: null, to: null, note: 'Initial connection snapshot' },
-    },
-  });
-  assert.equal(snapshot.status, 201);
-  const afterSnapshot = await request('/v1/accounts', { token: ADMIN });
-  const connected = (await afterSnapshot.json()).accounts[0];
-  assert.equal(connected.status, 'last_reported_online');
-  assert.equal(connected.snapshot.account.balance, 5000);
-  assert.equal(connected.snapshot.openOrders, 0);
-  assert.equal(connected.snapshot.openPositions, 0);
-
-  const duplicate = await request('/v1/accounts/enroll', {
-    method: 'POST', token: ADMIN,
-    body: { terminalId: 'MT5-DEMO-01', login: '12345678', server: 'Broker-Demo', platform: 'mt5', label: 'Primary demo', accountKind: 'demo' },
-  });
-  assert.equal(duplicate.status, 409);
 });
 
-test('account enrollment rejects invalid identities and fails clearly when bridge is not configured', async t => {
+test('customer-facing legacy enrollment is retired for every account type', async t => {
   const { request } = await fixture(t);
-  const invalid = await request('/v1/accounts/enroll', {
-    method: 'POST', token: ADMIN,
-    body: { terminalId: '../bad', login: 'not-a-login', server: '', platform: 'mt5', label: '', accountKind: 'demo' },
-  });
+  for (const accountKind of ['demo', 'propfirm', 'live']) {
+    const response = await request('/v1/accounts/enroll', {
+      method: 'POST', token: ADMIN,
+      body: { terminalId: 'MT5-TEST-01', login: '12345678', server: 'Broker-Server', platform: 'mt5', label: 'Test', accountKind },
+    });
+    assert.equal(response.status, 410);
+    assert.equal((await response.json()).error, 'managed_runtime_required');
+  }
+  assert.equal((await request('/v1/accounts/MT5-TEST-01/token/rotate', { method: 'POST', token: ADMIN })).status, 410);
+});
+
   assert.equal(invalid.status, 400);
   assert.equal((await request('/v1/accounts', { token: ADMIN })).status, 503);
   const liveAccount = await request('/v1/accounts/enroll', {
