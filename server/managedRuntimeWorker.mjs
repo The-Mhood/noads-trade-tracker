@@ -64,6 +64,12 @@ function assertTaskFence(db, { task, workerId, now }) {
   }
 }
 
+function immutableProviderRuntime(runtime) {
+  // Provider code is an isolation boundary: it may inspect this snapshot but must not
+  // mutate the worker's in-memory view used for lease, identity and state fencing.
+  return Object.freeze({ ...runtime });
+}
+
 function providerOperation(task, runtime) {
   return Object.freeze({
     idempotencyKey: `noads:${runtime.id}:${task.id}`,
@@ -133,20 +139,24 @@ async function invokeTask({ db, provider, task, workerId, credentialKey, now }) 
     });
   }
 
+  const providerRuntime = immutableProviderRuntime(getManagedRuntime(db, {
+    tenantId: runtime.tenantId, runtimeId: runtime.id,
+  }));
+
   if (task.action === 'provision') {
     if (!credentialKey) throw Object.assign(new Error('broker_credentials_key_missing'), { code: 'broker_credentials_key_missing' });
     // Recover a provider-accepted create before attempting another create. The adapter
     // must query by the stable idempotency key and verify exact NoAds ownership tags.
-    const recovered = await provider.findProvisionedResource({ runtime, operation, assertActive: fence });
+    const recovered = await provider.findProvisionedResource({ runtime: providerRuntime, operation, assertActive: fence });
     fence();
-    const provisioned = recovered ?? await provider.provision({ runtime, operation, assertActive: fence });
+    const provisioned = recovered ?? await provider.provision({ runtime: providerRuntime, operation, assertActive: fence });
     fence();
     persistProvisionedInstance(db, { runtime, task, workerId, provisioned, now: now() });
     const provisionedRuntime = getManagedRuntime(db, { tenantId: runtime.tenantId, runtimeId: runtime.id });
     await withRuntimeBrokerCredential(db, {
       key: credentialKey, tenantId: runtime.tenantId, runtimeId: runtime.id,
       taskId: task.id, leaseToken: task.leaseToken, workerId, now: now(),
-      useCredential: credential => provider.injectSecret({ runtime: provisionedRuntime, provisioned, operation, credential, assertActive: fence }),
+      useCredential: credential => provider.injectSecret({ runtime: immutableProviderRuntime(provisionedRuntime), provisioned, operation, credential, assertActive: fence }),
     });
     fence();
     return;
@@ -157,14 +167,14 @@ async function invokeTask({ db, provider, task, workerId, credentialKey, now }) 
     await withRuntimeBrokerCredential(db, {
       key: credentialKey, tenantId: runtime.tenantId, runtimeId: runtime.id,
       taskId: task.id, leaseToken: task.leaseToken, workerId, now: now(),
-      useCredential: credential => provider.injectSecret({ runtime, operation, credential, assertActive: fence }),
+      useCredential: credential => provider.injectSecret({ runtime: providerRuntime, operation, credential, assertActive: fence }),
     });
     fence();
     return;
   }
 
   if (task.action === 'health') {
-    const report = await provider.health({ runtime, operation, assertActive: fence });
+    const report = await provider.health({ runtime: providerRuntime, operation, assertActive: fence });
     fence();
     applyManagedRuntimeHealthReport(db, {
       tenantId: runtime.tenantId,
@@ -184,7 +194,7 @@ async function invokeTask({ db, provider, task, workerId, credentialKey, now }) 
 
   const method = PROVIDER_METHODS[task.action];
   if (!method) throw Object.assign(new Error('unsupported_runtime_task_action'), { code: 'unsupported_runtime_task_action' });
-  await provider[method]({ runtime, operation, assertActive: fence });
+  await provider[method]({ runtime: providerRuntime, operation, assertActive: fence });
   fence();
 }
 
